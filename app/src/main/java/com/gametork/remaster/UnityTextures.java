@@ -5,10 +5,11 @@ import java.io.*;
 import java.nio.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.zip.*;
 /**
  * Conservative Unity serialized Texture2D editor. Only Android player assets,
  * known schema versions and self-contained RGB24/RGBA32/ARGB32/ETC1 images.
- * No external streams, atlas, mip chains, unknown formats or bundles are modified.
+ * Matching resource sidecars and mip chains are handled; atlas, unknown formats and bundles are skipped.
  */
 final class UnityTextures {
  static final int MAX_FILE=64*1024*1024,MAX_OUT=96*1024*1024;
@@ -18,7 +19,7 @@ final class UnityTextures {
  static void skip(ByteBuffer b,long n)throws IOException{require(n>=0&&n<=b.remaining(),"Unity veri sınırı");b.position(b.position()+(int)n);}
  static String cstr(ByteBuffer b)throws IOException{ByteArrayOutputStream o=new ByteArrayOutputStream();while(b.hasRemaining()){int x=b.get()&255;if(x==0)return o.toString("UTF-8");require(o.size()<128,"Unity sürüm metni");o.write(x);}throw new IOException("Unity sürüm metni yok");}
  static class Entry{int pointer,size,start,clazz;Entry(int p,int s,int a,int c){pointer=p;size=s;start=a;clazz=c;}}
- static Edited edit(byte[] source,Engine.Options opts,Upscale ai,Engine.Progress progress)throws Exception{
+ static Edited edit(byte[] source,Engine.Options opts,Upscale ai,Engine.Progress progress,ZipFile archive,String assetName)throws Exception{
   require(source.length>=32&&source.length<=MAX_FILE,"Unity dosya boyutu sınırı");
   ByteBuffer h=ByteBuffer.wrap(source).order(ByteOrder.BIG_ENDIAN);
   int meta=h.getInt(),fileSize=h.getInt(),format=h.getInt(),offset=h.getInt();
@@ -47,7 +48,7 @@ final class UnityTextures {
   ByteArrayOutputStream extra=new ByteArrayOutputStream();int changed=0,skipped=0;
   for(Entry e:entries){progress.update("Unity Texture2D "+(changed+skipped+1)+"/"+entries.size(),changed+skipped+1,entries.size());
    try{
-    byte[] replacement=texture(source,e,major,minor,opts,ai);
+    byte[] replacement=texture(source,e,major,minor,opts,ai,archive,assetName);
     if(replacement==null){skipped++;continue;}
     int absolute=align(source.length+extra.size(),8);if((long)absolute+replacement.length>MAX_OUT){skipped++;continue;}
     while(source.length+extra.size()<absolute)extra.write(0);
@@ -59,14 +60,14 @@ final class UnityTextures {
   int size=source.length+extra.size();ByteBuffer big=ByteBuffer.wrap(updatedHeader).order(ByteOrder.BIG_ENDIAN);if(format>=22)big.putLong(24,size);else big.putInt(4,size);
   ByteArrayOutputStream out=new ByteArrayOutputStream(size);out.write(updatedHeader);extra.writeTo(out);return new Edited(out.toByteArray(),changed,skipped,version);
  }
- static byte[] texture(byte[] src,Entry e,int major,int minor,Engine.Options opts,Upscale ai)throws Exception{
+ static byte[] texture(byte[] src,Entry e,int major,int minor,Engine.Options opts,Upscale ai,ZipFile archive,String assetName)throws Exception{
   ByteBuffer b=ByteBuffer.wrap(src,e.start,e.size).slice().order(ByteOrder.LITTLE_ENDIAN);
   int nameSize=b.getInt();require(nameSize>=0&&nameSize<=4096&&nameSize<=b.remaining(),"Texture name");byte[] nameBytes=new byte[nameSize];b.get(nameBytes);String name=new String(nameBytes,StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);b.position(align(b.position(),4));
   if(name.matches(".*(atlas|sprite|font|normal|lightmap|mask|roughness|metallic|occlusion|lookup|lut|icon|ui_|particle|shadow|depth|alpha|bump).*"))return null;
   if(major>=2017){skip(b,4);skip(b,1);if(major>=2020)skip(b,1);b.position(align(b.position(),4));}
   int dimPos=b.position(),w=b.getInt(),h=b.getInt(),complete=b.getInt();
   if(major>=2020){int stripped=b.getInt();if(stripped!=0)return null;}
-  int formatPos=b.position(),fmt=b.getInt(),mips=b.getInt();if(mips!=1||w<32||h<32||w>2048||h>2048||(long)w*h>1048576||Math.max(w,h)>=opts.limit)return null;
+  int formatPos=b.position(),fmt=b.getInt(),mips=b.getInt();if(mips<1||mips>16||w<32||h<32||w>2048||h>2048||(long)w*h>1048576||Math.max(w,h)>=opts.limit)return null;
   if(fmt!=3&&fmt!=4&&fmt!=5&&fmt!=34)return null;
   skip(b,1);if(major>=2020)skip(b,1);if(major>=2020||(major==2019&&minor>=3))skip(b,1);
   boolean streaming=major>=2019||(major==2018&&minor>=2);
@@ -75,22 +76,41 @@ final class UnityTextures {
   skip(b,major>=2017?24:16);int lightmap=b.getInt();if(lightmap!=0)return null;b.getInt();
   if(major>=2020&&(major>2020||minor>=2)){int blob=b.getInt();if(blob!=0)return null;b.position(align(b.position(),4));}
   int lenPos=b.position(),n=b.getInt(),pixelPos=b.position();
-  int expected=fmt==34?ETC1.getEncodedDataSize(w,h):w*h*(fmt==3?3:4);
-  if(n!=expected||complete!=n||n>b.remaining())return null;
-  byte[] data=new byte[n];b.get(data);
-  // For supported versions, the inline payload is followed by a zeroed StreamingInfo.
-  int remaining=b.remaining(),streamBytes=major>=2020?16:12;if(remaining!=streamBytes)return null;
-  while(b.hasRemaining())if(b.get()!=0)return null;
+  int topSize=levelSize(w,h,fmt),expected=0;int mw=w,mh=h;
+  for(int i=0;i<mips;i++){expected+=levelSize(mw,mh,fmt);mw=Math.max(1,mw/2);mh=Math.max(1,mh/2);}
+  if(complete!=expected||n<0||n>b.remaining())return null;
+  byte[] data;
+  int streamBytes=major>=2020?16:12;
+  if(n==expected){
+   data=new byte[topSize];b.get(data);skip(b,n-topSize);
+   if(b.remaining()!=streamBytes)return null;
+   while(b.hasRemaining())if(b.get()!=0)return null;
+  }else if(n==0){
+   if(b.remaining()<streamBytes||archive==null)return null;
+   long streamOffset=major>=2020?b.getLong():Integer.toUnsignedLong(b.getInt());
+   long streamSize=Integer.toUnsignedLong(b.getInt());int pathLen=b.getInt();
+   if(pathLen<=0||pathLen>4096||pathLen>b.remaining()||streamOffset<0||streamSize!=expected)return null;
+   byte[] pathBytes=new byte[pathLen];b.get(pathBytes);String path=new String(pathBytes,StandardCharsets.UTF_8);
+   b.position(align(b.position(),4));if(b.hasRemaining())return null;
+   String basename=path.replace('\\','/');basename=basename.substring(basename.lastIndexOf('/')+1);if(basename.isEmpty()||basename.equals(".")||basename.equals(".."))return null;
+   String parent=assetName.substring(0,assetName.lastIndexOf('/')+1);ZipEntry resource=archive.getEntry(parent+basename);
+   if(resource==null||resource.isDirectory()||resource.getSize()<0||streamOffset>resource.getSize()||streamSize>resource.getSize()-streamOffset)return null;
+   data=new byte[topSize];try(InputStream in=archive.getInputStream(resource)){long left=streamOffset;while(left>0){long k=in.skip(left);if(k>0)left-=k;else if(in.read()<0)throw new EOFException("Unity resource");else left--;}new DataInputStream(in).readFully(data);}
+  }else return null;
   int target=Math.min(opts.limit,Math.max(w,h)*2),nw=Math.round(w*(float)target/Math.max(w,h)),nh=Math.round(h*(float)target/Math.max(w,h));
   if((long)nw*nh>4194304)return null;
   Bitmap original=decode(data,w,h,fmt),scaled=null;
   try{scaled=ai==null?Bitmap.createScaledBitmap(original,nw,nh,true):ai.run(original,nw,nh);
-   byte[] encoded=encode(scaled,fmt);byte[] out=new byte[lenPos+4+encoded.length+streamBytes];
-   System.arraycopy(src,e.start,out,0,pixelPos);System.arraycopy(encoded,0,out,pixelPos,encoded.length);
-   ByteBuffer p=ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);p.putInt(dimPos,nw);p.putInt(dimPos+4,nh);p.putInt(dimPos+8,encoded.length);p.putInt(formatPos,fmt);p.putInt(lenPos,encoded.length);
+   ByteArrayOutputStream encoded=new ByteArrayOutputStream();Bitmap level=scaled;
+   try{for(int i=0;i<mips;i++){encoded.write(encode(level,fmt));if(i+1<mips){Bitmap next=Bitmap.createScaledBitmap(level,Math.max(1,level.getWidth()/2),Math.max(1,level.getHeight()/2),true);if(level!=scaled&&level!=next)level.recycle();level=next;}}}finally{if(level!=scaled)level.recycle();}
+   byte[] payload=encoded.toByteArray();if((payload.length&3)!=0)return null;
+   byte[] out=new byte[lenPos+4+payload.length+streamBytes];
+   System.arraycopy(src,e.start,out,0,pixelPos);System.arraycopy(payload,0,out,pixelPos,payload.length);
+   ByteBuffer p=ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);p.putInt(dimPos,nw);p.putInt(dimPos+4,nh);p.putInt(dimPos+8,payload.length);p.putInt(formatPos,fmt);p.putInt(lenPos,payload.length);
    return out;
   }finally{if(scaled!=null&&scaled!=original)scaled.recycle();original.recycle();}
  }
+ static int levelSize(int w,int h,int fmt){return fmt==34?ETC1.getEncodedDataSize(w,h):w*h*(fmt==3?3:4);}
  static Bitmap decode(byte[] data,int w,int h,int fmt){
   if(fmt==34){ByteBuffer in=ByteBuffer.allocateDirect(data.length);in.put(data).rewind();ByteBuffer decoded=ByteBuffer.allocateDirect(w*h*3);ETC1.decodeImage(in,decoded,w,h,3,w*3);data=new byte[w*h*3];decoded.rewind();decoded.get(data);fmt=3;}
   int[] colors=new int[w*h];for(int i=0,j=0;i<colors.length;i++){int r,g,b,a=255;if(fmt==5)a=data[j++]&255;r=data[j++]&255;g=data[j++]&255;b=data[j++]&255;if(fmt==4)a=data[j++]&255;colors[i]=(a<<24)|(r<<16)|(g<<8)|b;}
