@@ -69,8 +69,16 @@ final class Engine {
   boolean apk=lower(f.getName()).endsWith(".apk");int prev=r.changes();File tmp=new File(dest.getParentFile(),dest.getName()+".partial");boolean ok=false;
   try{
    try(ZipFile z=new ZipFile(f);ZipOutputStream w=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)))){
-    int done=0;Enumeration<? extends ZipEntry> es=z.entries();
-    while(es.hasMoreElements()){ZipEntry e=es.nextElement();String n=e.getName();p.update(n,++done,z.size());if(apk&&signature(n))continue;byte[] changed=null;File nested=null,nestedOut=null;boolean useNested=false;
+    int done=0;Set<String> replacedParts=new HashSet<>();Enumeration<? extends ZipEntry> es=z.entries();
+    while(es.hasMoreElements()){ZipEntry e=es.nextElement();String n=e.getName();p.update(n,++done,z.size());if(replacedParts.contains(n)||(apk&&signature(n)))continue;
+     if((o.images||o.translate)&&lower(n).endsWith(".assets.split0")&&(!apk||n.startsWith("assets/"))){
+      UnityTextures.Edited edit=null;ArrayList<String> parts=new ArrayList<>();String base=n.substring(0,n.length()-1);
+      try{ByteArrayOutputStream combined=new ByteArrayOutputStream();for(int i=0;i<64;i++){ZipEntry part=z.getEntry(base+i);if(part==null)break;if(part.getSize()<0||part.getSize()>1048576||combined.size()+part.getSize()>UnityTextures.MAX_FILE)throw new IOException("Unity split sınırı");if(i>0&&z.getEntry(base+(i-1)).getSize()!=1048576)throw new IOException("Unity split sırası");parts.add(part.getName());try(InputStream in=z.getInputStream(part)){copy(in,combined);}}
+       if(parts.size()>0&&z.getEntry(base+parts.size())==null){edit=UnityTextures.edit(combined.toByteArray(),o,ai,p,z,base.substring(0,base.length()-6),tr,cache);r.skipped+=edit.skipped;}
+      }catch(Exception|OutOfMemoryError ex){r.note("Unity parçaları korundu: "+n+" / "+ex.getMessage());r.skipped++;}
+      if(edit!=null&&edit.bytes!=null){for(int pos=0,i=0;pos<edit.bytes.length;pos+=1048576,i++){int len=Math.min(1048576,edit.bytes.length-pos);ZipEntry part=new ZipEntry(base+i);if(e.getTime()>=0)part.setTime(e.getTime());if(e.getMethod()==ZipEntry.STORED){CRC32 crc=new CRC32();crc.update(edit.bytes,pos,len);part.setMethod(ZipEntry.STORED);part.setSize(len);part.setCrc(crc.getValue());}w.putNextEntry(part);w.write(edit.bytes,pos,len);w.closeEntry();}replacedParts.addAll(parts);r.images+=edit.count;r.strings+=edit.strings;r.note("Unity split: "+base+" — "+edit.count+" doku, "+edit.strings+" metin.");continue;}
+     }
+     byte[] changed=null;File nested=null,nestedOut=null;boolean useNested=false;
      try{
       if(!e.isDirectory()&&apk&&o.repair&&n.equals("AndroidManifest.xml")){try(InputStream in=z.getInputStream(e)){changed=repair(read(in,4*1024*1024));if(changed!=null){r.patches++;r.note("Hedef SDK 24 olarak değiştirildi; çalışma testi gerekli.");}}}
       else if(!e.isDirectory()&&(!apk||n.startsWith("assets/"))){
