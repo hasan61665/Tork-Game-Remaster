@@ -29,7 +29,7 @@ final class UnityTextures {
   require(fileSize==source.length&&meta>0&&offset>=header&&offset<=source.length&&meta<=offset,"Unity başlık geçersiz");
   ByteBuffer b=ByteBuffer.wrap(source).order(ByteOrder.LITTLE_ENDIAN);b.position(header);b.limit(offset);
   String version=cstr(b);String[] v=version.split("\\.");require(v.length>=2,"Unity sürümü");int major=Integer.parseInt(v[0]),minor=Integer.parseInt(v[1]);
-  require((major>=2017&&major<=2021)||(major==5&&minor>=5),"Unity "+version+" şeması desteklenmiyor");
+  require((major>=2017&&major<=2022)||(major==5&&minor>=5),"Unity "+version+" şeması desteklenmiyor");
   int platform=b.getInt();require(platform==13,"Yalnız Android Unity player dosyası");
   boolean tree=b.get()!=0;int types=b.getInt();require(types>=0&&types<=20000,"Unity type tablosu");
   int[] classes=new int[types];for(int i=0;i<types;i++){
@@ -68,8 +68,9 @@ final class UnityTextures {
   int dimPos=b.position(),w=b.getInt(),h=b.getInt(),complete=b.getInt();
   if(major>=2020){int stripped=b.getInt();if(stripped!=0)return null;}
   int formatPos=b.position(),fmt=b.getInt(),mips=b.getInt();if(mips<1||mips>16||w<32||h<32||w>2048||h>2048||(long)w*h>1048576||Math.max(w,h)>=opts.limit)return null;
-  if(fmt!=3&&fmt!=4&&fmt!=5&&fmt!=34)return null;
+  if(fmt!=2&&fmt!=3&&fmt!=4&&fmt!=5&&fmt!=13&&fmt!=34)return null;
   skip(b,1);if(major>=2020)skip(b,1);if(major>=2020||(major==2019&&minor>=3))skip(b,1);
+  if(major>=2022){b.position(align(b.position(),4));int group=b.getInt();if(group<0||group>4096)return null;skip(b,group);b.position(align(b.position(),4));}
   boolean streaming=major>=2019||(major==2018&&minor>=2);
   if(streaming&&b.get()!=0)return null;b.position(align(b.position(),4));if(streaming)skip(b,4);
   int images=b.getInt(),dimension=b.getInt();if(images!=1||dimension!=2)return null;
@@ -83,7 +84,7 @@ final class UnityTextures {
   int streamBytes=major>=2020?16:12;
   if(n==expected){
    data=new byte[topSize];b.get(data);skip(b,n-topSize);
-   if(b.remaining()!=streamBytes)return null;
+   b.position(align(b.position(),4));if(b.remaining()!=streamBytes)return null;
    while(b.hasRemaining())if(b.get()!=0)return null;
   }else if(n==0){
    if(b.remaining()<streamBytes||archive==null)return null;
@@ -103,20 +104,22 @@ final class UnityTextures {
   try{scaled=ai==null?Bitmap.createScaledBitmap(original,nw,nh,true):ai.run(original,nw,nh);
    ByteArrayOutputStream encoded=new ByteArrayOutputStream();Bitmap level=scaled;
    try{for(int i=0;i<mips;i++){encoded.write(encode(level,fmt));if(i+1<mips){Bitmap next=Bitmap.createScaledBitmap(level,Math.max(1,level.getWidth()/2),Math.max(1,level.getHeight()/2),true);if(level!=scaled&&level!=next)level.recycle();level=next;}}}finally{if(level!=scaled)level.recycle();}
-   byte[] payload=encoded.toByteArray();if((payload.length&3)!=0)return null;
-   byte[] out=new byte[lenPos+4+payload.length+streamBytes];
+   byte[] payload=encoded.toByteArray();
+   byte[] out=new byte[align(lenPos+4+payload.length,4)+streamBytes];
    System.arraycopy(src,e.start,out,0,pixelPos);System.arraycopy(payload,0,out,pixelPos,payload.length);
    ByteBuffer p=ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);p.putInt(dimPos,nw);p.putInt(dimPos+4,nh);p.putInt(dimPos+8,payload.length);p.putInt(formatPos,fmt);p.putInt(lenPos,payload.length);
    return out;
   }finally{if(scaled!=null&&scaled!=original)scaled.recycle();original.recycle();}
  }
- static int levelSize(int w,int h,int fmt){return fmt==34?ETC1.getEncodedDataSize(w,h):w*h*(fmt==3?3:4);}
+ static int levelSize(int w,int h,int fmt){return fmt==34?ETC1.getEncodedDataSize(w,h):w*h*(fmt==2||fmt==13?2:fmt==3?3:4);}
  static Bitmap decode(byte[] data,int w,int h,int fmt){
   if(fmt==34){ByteBuffer in=ByteBuffer.allocateDirect(data.length);in.put(data).rewind();ByteBuffer decoded=ByteBuffer.allocateDirect(w*h*3);ETC1.decodeImage(in,decoded,w,h,3,w*3);data=new byte[w*h*3];decoded.rewind();decoded.get(data);fmt=3;}
-  int[] colors=new int[w*h];for(int i=0,j=0;i<colors.length;i++){int r,g,b,a=255;if(fmt==5)a=data[j++]&255;r=data[j++]&255;g=data[j++]&255;b=data[j++]&255;if(fmt==4)a=data[j++]&255;colors[i]=(a<<24)|(r<<16)|(g<<8)|b;}
+  int[] colors=new int[w*h];if(fmt==2||fmt==13){for(int i=0;i<colors.length;i++){int v=(data[2*i]&255)|((data[2*i+1]&255)<<8);int a=fmt==2?(v>>>12)&15:v&15,r=fmt==2?(v>>>8)&15:(v>>>12)&15,g=fmt==2?(v>>>4)&15:(v>>>8)&15,b=fmt==2?v&15:(v>>>4)&15;colors[i]=(a*17<<24)|(r*17<<16)|(g*17<<8)|b*17;}return Bitmap.createBitmap(colors,w,h,Bitmap.Config.ARGB_8888);}
+  for(int i=0,j=0;i<colors.length;i++){int r,g,b,a=255;if(fmt==5)a=data[j++]&255;r=data[j++]&255;g=data[j++]&255;b=data[j++]&255;if(fmt==4)a=data[j++]&255;colors[i]=(a<<24)|(r<<16)|(g<<8)|b;}
   return Bitmap.createBitmap(colors,w,h,Bitmap.Config.ARGB_8888);
  }
- static byte[] encode(Bitmap bitmap,int fmt){int w=bitmap.getWidth(),h=bitmap.getHeight();int[] colors=new int[w*h];bitmap.getPixels(colors,0,w,0,0,w,h);int stride=fmt==34||fmt==3?3:4;byte[] pixels=new byte[colors.length*stride];
+ static byte[] encode(Bitmap bitmap,int fmt){int w=bitmap.getWidth(),h=bitmap.getHeight();int[] colors=new int[w*h];bitmap.getPixels(colors,0,w,0,0,w,h);if(fmt==2||fmt==13){byte[] packed=new byte[colors.length*2];for(int i=0;i<colors.length;i++){int c=colors[i],a=(c>>>28)&15,r=(c>>>20)&15,g=(c>>>12)&15,b=(c>>>4)&15;int v=fmt==2?(a<<12)|(r<<8)|(g<<4)|b:(r<<12)|(g<<8)|(b<<4)|a;packed[2*i]=(byte)v;packed[2*i+1]=(byte)(v>>>8);}return packed;}
+  int stride=fmt==34||fmt==3?3:4;byte[] pixels=new byte[colors.length*stride];
   for(int i=0,j=0;i<colors.length;i++){int c=colors[i];if(fmt==5)pixels[j++]=(byte)(c>>>24);pixels[j++]=(byte)(c>>>16);pixels[j++]=(byte)(c>>>8);pixels[j++]=(byte)c;if(fmt==4)pixels[j++]=(byte)(c>>>24);}
   if(fmt!=34)return pixels;
   ByteBuffer input=ByteBuffer.allocateDirect(pixels.length);input.put(pixels).rewind();ByteBuffer output=ByteBuffer.allocateDirect(ETC1.getEncodedDataSize(w,h));ETC1.encodeImage(input,w,h,3,w*3,output);byte[] compressed=new byte[output.capacity()];output.rewind();output.get(compressed);return compressed;
