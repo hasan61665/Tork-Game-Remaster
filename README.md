@@ -14,3 +14,9 @@ Unity serialized assets, RenderWare TXD, Unreal, şifreli özel formatlar, split
 - https://android.googlesource.com/platform/tools/apksig/ (Apache 2.0)
 - https://developers.google.com/ml-kit/language/translation/android (Google SDK koşulları)
 - https://github.com/xinntao/Real-ESRGAN (uyumlu ONNX dışarıdan seçilebilir; dahil değil)
+
+## v0.3
+- WebView/HTML5 paketlerinde mevcut index.html ve kaynakları ZIP olarak çıkarma. Unity/GTA/Java/native kod HTML5'e otomatik dönüşmez. Tarayıcı uyumu garanti edilmez.
+- XAPK/APKS içindeki APK'lar aynı anahtar ile yeniden imzalanır; OBB de işlenebilir. Çıktı genel split ZIP, orijinal toc.pb/XAPK metadatası oluşturulmaz. Cihaz varyantı seçimi ve yükleme ayrı işlem.
+- CI derlemesinde SHA256 ile doğrulanan Real-ESRGAN x2 ONNX (SceneWorks/real-esrgan-onnx, BSD-3-Clause) dahil edilir; CPU çalıştırma ağır olabilir. Model kullanıcı tarafından kapatılabilir.
+- Unity/RenderWare özel biçimleri, kaynak kodu olmadan ARM32->ARM64 ve fiziksel telefon testi tamamlanmamıştır.

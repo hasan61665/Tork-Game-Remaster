@@ -59,7 +59,7 @@ final class Engine {
   Result r=new Result();Translator tr=null;Upscale ai=null;Map<String,String> cache=new HashMap<>();try{
    if(o.translate&&!o.source.equals("tr")){tr=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(o.source).setTargetLanguage("tr").build());p.update("Çeviri modeli hazırlanıyor",0,1);Tasks.await(tr.downloadModelIfNeeded());}
    if(o.images&&o.model!=null)ai=new Upscale(o.model);if(o.images&&ai==null)r.note("ONNX modeli seçilmedi: klasik ölçekleme.");
-   for(File f:files){try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.note(f.getName()+": split paketler henüz yeniden imzalanmıyor; APK ve OBB ayrı seçilmeli.");continue;}
+   for(File f:files){try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.outputs.add(SplitExport.process(f,dir,o,ai,tr,cache,r,p));continue;}
     int prev=r.changes();if(repack(f,dest,o,ai,tr,cache,r,p,0)&&r.changes()>prev)r.outputs.add(dest);else r.note(f.getName()+": desteklenen değişiklik yok.");
    }catch(Exception|OutOfMemoryError ex){r.skipped++;r.note(f.getName()+": "+ex.getMessage());}}
    return r;
