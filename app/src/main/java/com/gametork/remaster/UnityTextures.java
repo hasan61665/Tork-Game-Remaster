@@ -13,13 +13,13 @@ import java.util.zip.*;
  */
 final class UnityTextures {
  static final int MAX_FILE=64*1024*1024,MAX_OUT=96*1024*1024;
- static class Edited {byte[] bytes;int count,skipped;String version;Edited(byte[] b,int n,int s,String v){bytes=b;count=n;skipped=s;version=v;}}
+ static class Edited {byte[] bytes;int count,skipped,strings;String version;Edited(byte[] b,int n,int s,String v){bytes=b;count=n;skipped=s;version=v;}}
  static int align(int x,int n){return (x+n-1)&-n;}
  static void require(boolean b,String msg)throws IOException{if(!b)throw new IOException(msg);}
  static void skip(ByteBuffer b,long n)throws IOException{require(n>=0&&n<=b.remaining(),"Unity veri sınırı");b.position(b.position()+(int)n);}
  static String cstr(ByteBuffer b)throws IOException{ByteArrayOutputStream o=new ByteArrayOutputStream();while(b.hasRemaining()){int x=b.get()&255;if(x==0)return o.toString("UTF-8");require(o.size()<128,"Unity sürüm metni");o.write(x);}throw new IOException("Unity sürüm metni yok");}
  static class Entry{int pointer,size,start,clazz;Entry(int p,int s,int a,int c){pointer=p;size=s;start=a;clazz=c;}}
- static Edited edit(byte[] source,Engine.Options opts,Upscale ai,Engine.Progress progress,ZipFile archive,String assetName)throws Exception{
+ static Edited edit(byte[] source,Engine.Options opts,Upscale ai,Engine.Progress progress,ZipFile archive,String assetName,com.google.mlkit.nl.translate.Translator tr,Map<String,String> cache)throws Exception{
   require(source.length>=32&&source.length<=MAX_FILE,"Unity dosya boyutu sınırı");
   ByteBuffer h=ByteBuffer.wrap(source).order(ByteOrder.BIG_ENDIAN);
   int meta=h.getInt(),fileSize=h.getInt(),format=h.getInt(),offset=h.getInt();
@@ -40,25 +40,25 @@ final class UnityTextures {
   boolean hasSprites=false;
   for(int i=0;i<count;i++){b.position(align(b.position(),4));b.getLong();int pointer=b.position();long rel=format>=22?b.getLong():Integer.toUnsignedLong(b.getInt());int size=b.getInt(),type=b.getInt();
    require(type>=0&&type<types&&size>=0&&rel>=0&&rel<=source.length-offset&&size<=source.length-offset-rel,"Unity nesne sınırı");
-   int clazz=classes[type];if(clazz==213||clazz==687078895)hasSprites=true;if(clazz==28)entries.add(new Entry(pointer,size,(int)(offset+rel),clazz));
+   int clazz=classes[type];if(clazz==213||clazz==687078895)hasSprites=true;if((clazz==28&&opts.images)||(clazz==49&&opts.translate&&tr!=null))entries.add(new Entry(pointer,size,(int)(offset+rel),clazz));
   }
   // Sprite rectangles are expressed in pixel coordinates. Do not resize a file containing sprite objects.
-  if(hasSprites)return new Edited(null,0,entries.size(),version+" (Sprite/atlas korunuyor)");
+  
   byte[] updatedHeader=source.clone();ByteBuffer patch=ByteBuffer.wrap(updatedHeader).order(ByteOrder.LITTLE_ENDIAN);
-  ByteArrayOutputStream extra=new ByteArrayOutputStream();int changed=0,skipped=0;
-  for(Entry e:entries){progress.update("Unity Texture2D "+(changed+skipped+1)+"/"+entries.size(),changed+skipped+1,entries.size());
+  ByteArrayOutputStream extra=new ByteArrayOutputStream();int changed=0,skipped=0,strings=0;
+  for(Entry e:entries){progress.update("Unity kaynakları",Math.min(entries.size(),changed+skipped+1),entries.size());
    try{
-    byte[] replacement=texture(source,e,major,minor,opts,ai,archive,assetName);
+    byte[] replacement;int textCount=0;if(e.clazz==49){UnityText.Edit t=UnityText.translate(source,e.start,e.size,tr,cache);replacement=t.bytes;textCount=t.count;}else{if(hasSprites){skipped++;continue;}replacement=texture(source,e,major,minor,opts,ai,archive,assetName);}
     if(replacement==null){skipped++;continue;}
     int absolute=align(source.length+extra.size(),8);if((long)absolute+replacement.length>MAX_OUT){skipped++;continue;}
     while(source.length+extra.size()<absolute)extra.write(0);
     extra.write(replacement);if(format>=22){patch.putLong(e.pointer,absolute-offset);patch.putInt(e.pointer+8,replacement.length);}else{patch.putInt(e.pointer,absolute-offset);patch.putInt(e.pointer+4,replacement.length);}
-    changed++;
+    if(e.clazz==49)strings+=textCount;else changed++;
    }catch(Exception|OutOfMemoryError ex){skipped++;}
   }
-  if(changed==0)return new Edited(null,0,skipped,version);
+  if(changed==0&&strings==0)return new Edited(null,0,skipped,version);
   int size=source.length+extra.size();ByteBuffer big=ByteBuffer.wrap(updatedHeader).order(ByteOrder.BIG_ENDIAN);if(format>=22)big.putLong(24,size);else big.putInt(4,size);
-  ByteArrayOutputStream out=new ByteArrayOutputStream(size);out.write(updatedHeader);extra.writeTo(out);return new Edited(out.toByteArray(),changed,skipped,version);
+  ByteArrayOutputStream out=new ByteArrayOutputStream(size);out.write(updatedHeader);extra.writeTo(out);Edited edited=new Edited(out.toByteArray(),changed,skipped,version);edited.strings=strings;return edited;
  }
  static byte[] texture(byte[] src,Entry e,int major,int minor,Engine.Options opts,Upscale ai,ZipFile archive,String assetName)throws Exception{
   ByteBuffer b=ByteBuffer.wrap(src,e.start,e.size).slice().order(ByteOrder.LITTLE_ENDIAN);
