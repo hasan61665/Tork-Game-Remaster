@@ -1,0 +1,91 @@
+package com.gametork.remaster;
+import android.content.*;
+import android.graphics.*;
+import android.security.keystore.*;
+import com.android.apksig.*;
+import com.google.android.gms.tasks.Tasks;
+import com.google.mlkit.nl.translate.*;
+import org.json.*;
+import java.io.*;
+import java.nio.*;
+import java.nio.charset.StandardCharsets;
+import java.security.*;
+import java.security.cert.X509Certificate;
+import java.util.*;
+import java.util.zip.*;
+
+final class Engine {
+ interface Progress{void update(String msg,int done,int total);}
+ static class Result{int images,strings,patches,skipped;List<File> outputs=new ArrayList<>();List<String> notes=new ArrayList<>();int changes(){return images+strings+patches;}void note(String s){if(notes.size()<150)notes.add(s);}}
+ static class Options{int limit=2048;boolean images=true,translate=false,repair=false;String source="en";File model;}
+ static void copy(InputStream in,OutputStream out)throws IOException{byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();out.write(b,0,n);}}
+ static byte[] read(InputStream in,int max)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IOException("Dosya sınırı");out.write(b,0,n);}return out.toByteArray();}
+ static String lower(String n){return n.toLowerCase(Locale.ROOT);}
+ static boolean image(String n){n=lower(n);return !n.endsWith(".9.png")&&(n.endsWith(".png")||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".webp"));}
+ static boolean lang(String n,String source){n=lower(n);if(!n.endsWith(".json"))return false;String path="/"+n;if(!(path.contains("/locales/")||path.contains("/i18n/")||path.contains("/localization/")))return false;String b=n.substring(n.lastIndexOf('/')+1,n.length()-5);return b.equals(source)||b.startsWith(source+"-")||b.startsWith(source+"_")||Arrays.asList("strings","messages","text").contains(b);}
+ static boolean signature(String n){n=n.toUpperCase(Locale.ROOT);return n.startsWith("META-INF/")&&(n.endsWith(".SF")||n.endsWith(".RSA")||n.endsWith(".DSA")||n.endsWith(".EC")||n.equals("META-INF/MANIFEST.MF"));}
+ static final Set<String> SIMPLE=new HashSet<>(Arrays.asList("play","start","exit","settings","pause","resume","continue","back","yes","no","cancel","save","load","quit","options","new","help","retry","menu","loading","game","easy","normal","hard","english","credits","next","previous","on","off","attack","jump","run","inventory","shop","close","open","ok","sound","music","language","select"));
+ static Object translate(Object o,Translator tr,Map<String,String> cache,Result r)throws Exception{
+  if(o instanceof JSONObject){JSONObject j=(JSONObject)o;Iterator<String> it=j.keys();while(it.hasNext()){String k=it.next();j.put(k,translate(j.get(k),tr,cache,r));}return j;}
+  if(o instanceof JSONArray){JSONArray a=(JSONArray)o;for(int i=0;i<a.length();i++)a.put(i,translate(a.get(i),tr,cache,r));return a;}
+  if(!(o instanceof String))return o;String s=(String)o;if(s.trim().isEmpty()||s.length()>3000||s.matches("(?s).*[<>{}%\\\\].*")||s.contains("://")||(s.matches("[A-Za-z0-9_.:/-]+")&&!SIMPLE.contains(lower(s))))return s;
+  String v=cache.get(s);if(v==null){v=Tasks.await(tr.translate(s));if(cache.size()<10000)cache.put(s,v);}if(!v.equals(s))r.strings++;return v;
+ }
+ // Android binary XML: change only an existing literal integer android:targetSdkVersion attribute.
+ static byte[] repair(byte[] raw)throws IOException{
+  ByteBuffer b=ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);if(raw.length<8||(b.getShort(0)&65535)!=3)return null;int[] ids=null;int p=b.getShort(2)&65535;
+  while(p<=raw.length-8){int type=b.getShort(p)&65535,head=b.getShort(p+2)&65535,size=b.getInt(p+4);if(head<8||size<head||size>raw.length-p)throw new IOException("AXML bozuk");
+   if(type==0x0180){ids=new int[(size-head)/4];for(int i=0;i<ids.length;i++)ids[i]=b.getInt(p+head+i*4);}
+   if(type==0x0102&&head>=16&&size>=head+20&&ids!=null){int ext=p+head,start=b.getShort(ext+8)&65535,stride=b.getShort(ext+10)&65535,count=b.getShort(ext+12)&65535;if(stride<20||start<20||start+(long)stride*count>size-head)throw new IOException("AXML öznitelik sınırı");
+    for(int i=0;i<count;i++){int a=ext+start+i*stride,name=b.getInt(a+4);if(name<0||name>=ids.length||ids[name]!=0x01010270)continue;int t=b.get(a+15)&255,val=b.getInt(a+16);if(t==0x10&&val>=1&&val<24){b.putInt(a+8,-1);b.putInt(a+16,24);return raw;}return null;}
+   }p+=size;
+  }return null;
+ }
+ static void sign(File unsigned,File dest)throws Exception{
+  String alias="TorkRemasterLocal";KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
+  if(!ks.containsAlias(alias)){KeyPairGenerator g=KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_RSA,"AndroidKeyStore");g.initialize(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_SIGN|KeyProperties.PURPOSE_VERIFY).setKeySize(2048).setDigests(KeyProperties.DIGEST_SHA256,KeyProperties.DIGEST_SHA512,KeyProperties.DIGEST_SHA1).setSignaturePaddings(KeyProperties.SIGNATURE_PADDING_RSA_PKCS1,KeyProperties.SIGNATURE_PADDING_RSA_PSS).build());g.generateKeyPair();}
+  ApkSigner.SignerConfig sc=new ApkSigner.SignerConfig.Builder("Tork",(PrivateKey)ks.getKey(alias,null),Collections.singletonList((X509Certificate)ks.getCertificate(alias))).build();
+  new ApkSigner.Builder(Collections.singletonList(sc)).setInputApk(unsigned).setOutputApk(dest).setV1SigningEnabled(true).setV2SigningEnabled(true).setV3SigningEnabled(false).build().sign();
+  if(!new ApkVerifier.Builder(dest).build().verify().isVerified())throw new IOException("APK imza doğrulanamadı");
+ }
+ static byte[] upscale(byte[] bytes,String n,Options o,Upscale ai)throws Exception{
+  BitmapFactory.Options b=new BitmapFactory.Options();b.inJustDecodeBounds=true;BitmapFactory.decodeByteArray(bytes,0,bytes.length,b);int ow=b.outWidth,oh=b.outHeight,longest=Math.max(ow,oh);if(ow<1||oh<1||longest<32||longest>=o.limit||(long)ow*oh>16000000)return null;
+  int desired=Math.min(o.limit,longest*2),nw=Math.max(1,Math.round(ow*(float)desired/longest)),nh=Math.max(1,Math.round(oh*(float)desired/longest));
+  if((long)nw*nh>17000000)throw new IOException("Bellek sınırı");
+  Bitmap src=BitmapFactory.decodeByteArray(bytes,0,bytes.length),dst=null;if(src==null)throw new IOException("Doku okunamadı");
+  try{dst=ai==null?Bitmap.createScaledBitmap(src,nw,nh,true):ai.run(src,nw,nh);ByteArrayOutputStream out=new ByteArrayOutputStream();Bitmap.CompressFormat fmt=lower(n).endsWith(".png")?Bitmap.CompressFormat.PNG:lower(n).endsWith(".webp")?Bitmap.CompressFormat.WEBP:Bitmap.CompressFormat.JPEG;if(!dst.compress(fmt,95,out))throw new IOException("Doku yazılamadı");return out.toByteArray();}finally{if(dst!=null&&dst!=src)dst.recycle();src.recycle();}
+ }
+ static Result process(List<File> files,File dir,Options o,Progress p)throws Exception{
+  Result r=new Result();Translator tr=null;Upscale ai=null;Map<String,String> cache=new HashMap<>();try{
+   if(o.translate&&!o.source.equals("tr")){tr=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(o.source).setTargetLanguage("tr").build());p.update("Çeviri modeli hazırlanıyor",0,1);Tasks.await(tr.downloadModelIfNeeded());}
+   if(o.images&&o.model!=null)ai=new Upscale(o.model);if(o.images&&ai==null)r.note("ONNX modeli seçilmedi: klasik ölçekleme.");
+   for(File f:files){try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.note(f.getName()+": split paketler henüz yeniden imzalanmıyor; APK ve OBB ayrı seçilmeli.");continue;}
+    int prev=r.changes();if(repack(f,dest,o,ai,tr,cache,r,p,0)&&r.changes()>prev)r.outputs.add(dest);else r.note(f.getName()+": desteklenen değişiklik yok.");
+   }catch(Exception|OutOfMemoryError ex){r.skipped++;r.note(f.getName()+": "+ex.getMessage());}}
+   return r;
+  }finally{if(tr!=null)tr.close();if(ai!=null)ai.close();}
+ }
+ static boolean repack(File f,File dest,Options o,Upscale ai,Translator tr,Map<String,String> cache,Result r,Progress p,int depth)throws Exception{
+  boolean apk=lower(f.getName()).endsWith(".apk");int prev=r.changes();File tmp=new File(dest.getParentFile(),dest.getName()+".partial");boolean ok=false;
+  try{
+   try(ZipFile z=new ZipFile(f);ZipOutputStream w=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)))){
+    int done=0;Enumeration<? extends ZipEntry> es=z.entries();
+    while(es.hasMoreElements()){ZipEntry e=es.nextElement();String n=e.getName();p.update(n,++done,z.size());if(apk&&signature(n))continue;byte[] changed=null;File nested=null,nestedOut=null;boolean useNested=false;
+     try{
+      if(!e.isDirectory()&&apk&&o.repair&&n.equals("AndroidManifest.xml")){try(InputStream in=z.getInputStream(e)){changed=repair(read(in,4*1024*1024));if(changed!=null){r.patches++;r.note("Hedef SDK 24 olarak değiştirildi; çalışma testi gerekli.");}}}
+      else if(!e.isDirectory()&&(!apk||n.startsWith("assets/"))){
+       if(o.images&&image(n)&&e.getSize()<=32L*1024*1024){try(InputStream in=z.getInputStream(e)){changed=upscale(read(in,32*1024*1024),n,o,ai);if(changed!=null)r.images++;}}
+       else if(tr!=null&&lang(n,o.source)&&e.getSize()<=1024*1024){try(InputStream in=z.getInputStream(e)){Object obj=new JSONTokener(new String(read(in,1024*1024),StandardCharsets.UTF_8)).nextValue();int before=r.strings;if(obj instanceof JSONObject||obj instanceof JSONArray){Object v=translate(obj,tr,cache,r);if(r.strings>before)changed=v.toString().getBytes(StandardCharsets.UTF_8);}}}
+       else if(depth<2&&(lower(n).endsWith(".zip")||lower(n).endsWith(".obb"))&&e.getSize()>0&&e.getSize()<512L*1024*1024){nested=File.createTempFile("nested",".zip",dest.getParentFile());nestedOut=new File(nested.getPath()+".out");try(InputStream in=z.getInputStream(e);OutputStream out=new FileOutputStream(nested)){copy(in,out);}useNested=repack(nested,nestedOut,o,ai,tr,cache,r,p,depth+1);}
+       else if(lower(n).endsWith(".txd")||lower(n).endsWith(".assets")||lower(n).endsWith(".bundle")||lower(n).endsWith(".pak")){r.skipped++;r.note("Özel motor biçimi korundu: "+n);}
+      }
+     }catch(Exception|OutOfMemoryError ex){r.skipped++;r.note("Atlandı: "+n+" / "+ex.getMessage());}
+     try{ZipEntry ne=new ZipEntry(n);if(e.getTime()>=0)ne.setTime(e.getTime());if(e.getMethod()==ZipEntry.STORED&&!useNested){ne.setMethod(ZipEntry.STORED);if(changed==null){ne.setSize(e.getSize());ne.setCrc(e.getCrc());}else{CRC32 c=new CRC32();c.update(changed);ne.setSize(changed.length);ne.setCrc(c.getValue());}}w.putNextEntry(ne);if(changed!=null)w.write(changed);else if(useNested){try(InputStream in=new FileInputStream(nestedOut)){copy(in,w);}}else if(!e.isDirectory()){try(InputStream in=z.getInputStream(e)){copy(in,w);}}w.closeEntry();}finally{if(nested!=null)nested.delete();if(nestedOut!=null)nestedOut.delete();}
+    }
+   }
+   if(r.changes()==prev)return false;
+   if(apk){p.update("APK imzalanıyor",0,1);sign(tmp,dest);r.note("İmza doğrulandı; kurulum ve çalışma henüz doğrulanmadı.");}else if(!tmp.renameTo(dest))throw new IOException("Çıktı taşınamadı");
+   ok=true;return true;
+  }finally{tmp.delete();if(!ok)dest.delete();}
+ }
+}

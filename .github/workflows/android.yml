@@ -1,0 +1,36 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon :app:assembleDebug
+      - run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/Tork-Game-Remaster.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose dist/Tork-Game-Remaster.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tork-Game-Remaster-APK
+          path: dist/Tork-Game-Remaster.apk
+      - name: Publish test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="build-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" dist/Tork-Game-Remaster.apk --title "Tork Game Remaster test ${GITHUB_RUN_NUMBER}" --notes "Debug APK; imza kontrolü yapıldı, telefon ve oyun uyumluluğu ayrıca test edilmelidir." --prerelease
