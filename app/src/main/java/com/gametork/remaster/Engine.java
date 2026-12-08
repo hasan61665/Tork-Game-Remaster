@@ -60,7 +60,7 @@ final class Engine {
    if(o.translate&&!o.source.equals("tr")){tr=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(o.source).setTargetLanguage("tr").build());p.update("Çeviri modeli hazırlanıyor",0,1);Tasks.await(tr.downloadModelIfNeeded());}
    if(o.images&&o.model!=null)ai=new Upscale(o.model);if(o.images&&ai==null)r.note("ONNX modeli seçilmedi: klasik ölçekleme.");
    for(File f:files){try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.outputs.add(SplitExport.process(f,dir,o,ai,tr,cache,r,p));continue;}
-    int prev=r.changes();if(repack(f,dest,o,ai,tr,cache,r,p,0)&&r.changes()>prev)r.outputs.add(dest);else r.note(f.getName()+": desteklenen değişiklik yok.");
+    int prev=r.changes();if(repack(f,dest,o,ai,tr,cache,r,p,0)&&r.changes()>prev)r.outputs.add(dest);else r.note(f.getName()+": desteklenen değişiklik yok; orijinal arşiv değiştirilmedi.");
    }catch(Exception|OutOfMemoryError ex){r.skipped++;r.note(f.getName()+": "+ex.getMessage());}}
    return r;
   }finally{if(tr!=null)tr.close();if(ai!=null)ai.close();}
@@ -77,7 +77,7 @@ final class Engine {
        if(o.images&&image(n)&&e.getSize()<=32L*1024*1024){try(InputStream in=z.getInputStream(e)){changed=upscale(read(in,32*1024*1024),n,o,ai);if(changed!=null)r.images++;}}
        else if(tr!=null&&lang(n,o.source)&&e.getSize()<=1024*1024){try(InputStream in=z.getInputStream(e)){Object obj=new JSONTokener(new String(read(in,1024*1024),StandardCharsets.UTF_8)).nextValue();int before=r.strings;if(obj instanceof JSONObject||obj instanceof JSONArray){Object v=translate(obj,tr,cache,r);if(r.strings>before)changed=v.toString().getBytes(StandardCharsets.UTF_8);}}}
        else if(depth<2&&(lower(n).endsWith(".zip")||lower(n).endsWith(".obb"))&&e.getSize()>0&&e.getSize()<512L*1024*1024){nested=File.createTempFile("nested",".zip",dest.getParentFile());nestedOut=new File(nested.getPath()+".out");try(InputStream in=z.getInputStream(e);OutputStream out=new FileOutputStream(nested)){copy(in,out);}useNested=repack(nested,nestedOut,o,ai,tr,cache,r,p,depth+1);}
-       else if(lower(n).endsWith(".txd")||lower(n).endsWith(".assets")||lower(n).endsWith(".bundle")||lower(n).endsWith(".pak")){r.skipped++;r.note("Özel motor biçimi korundu: "+n);}
+       else if(Diagnosis.special(n)){r.skipped++;r.note("Özel motor biçimi korundu: "+n);}
       }
      }catch(Exception|OutOfMemoryError ex){r.skipped++;r.note("Atlandı: "+n+" / "+ex.getMessage());}
      try{ZipEntry ne=new ZipEntry(n);if(e.getTime()>=0)ne.setTime(e.getTime());if(e.getMethod()==ZipEntry.STORED&&!useNested){ne.setMethod(ZipEntry.STORED);if(changed==null){ne.setSize(e.getSize());ne.setCrc(e.getCrc());}else{CRC32 c=new CRC32();c.update(changed);ne.setSize(changed.length);ne.setCrc(c.getValue());}}w.putNextEntry(ne);if(changed!=null)w.write(changed);else if(useNested){try(InputStream in=new FileInputStream(nestedOut)){copy(in,w);}}else if(!e.isDirectory()){try(InputStream in=z.getInputStream(e)){copy(in,w);}}w.closeEntry();}finally{if(nested!=null)nested.delete();if(nestedOut!=null)nestedOut.delete();}
