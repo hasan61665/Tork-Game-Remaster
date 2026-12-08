@@ -16,12 +16,11 @@ final class SplitInstaller {
     ZipEntry e=es.nextElement();if(e.isDirectory())continue;String n=Engine.lower(e.getName());if(n.endsWith(".obb"))throw new IOException("OBB içeren paket otomatik kurulamaz; OBB ayrıca yerleştirilmelidir.");if(!n.endsWith(".apk"))continue;
     if(!names.add(e.getName())||files.size()>=128||e.getSize()<0||e.getSize()>dir.getUsableSpace())throw new IOException("Paket boyutu veya içeriği geçersiz");
     File f=new File(dir,"part-"+files.size()+".apk");try(InputStream in=z.getInputStream(e);OutputStream out=new FileOutputStream(f)){Engine.copy(in,out);}files.add(f);
-    PackageInfo pi=c.getPackageManager().getPackageArchiveInfo(f.getAbsolutePath(),0);
-    if(pi==null)throw new IOException("APK bilgisi okunamadı: "+e.getName());
-    long ver=Build.VERSION.SDK_INT>=28?pi.getLongVersionCode():pi.versionCode;
-    if(pkg==null){pkg=pi.packageName;version=ver;}else if(!pkg.equals(pi.packageName)||version!=ver)throw new IOException("Birden fazla oyun veya sürüm içeriyor");
+    SplitManifest.Info pi=SplitManifest.read(f);
+    long ver=pi.versionCode();
+    if(pkg==null){pkg=pi.pkg;version=ver;}else if(!pkg.equals(pi.pkg)||version!=ver)throw new IOException("Birden fazla oyun veya sürüm içeriyor");
     Diagnosis d=Diagnosis.scan(f);if(d.abiMismatch())throw new IOException("Cihaza uygun olmayan split: "+e.getName()+" "+d.abis);
-    if(SplitManifest.isBase(f))base++;
+    if(pi.split.isEmpty())base++;
     total+=f.length();
    }}
    if(files.isEmpty()||base!=1)throw new IOException("Tam olarak bir ana APK gerekli. Cihaza ait split paketleri seçin.");
