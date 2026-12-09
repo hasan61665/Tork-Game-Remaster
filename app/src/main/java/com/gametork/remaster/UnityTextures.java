@@ -46,7 +46,7 @@ final class UnityTextures {
   
   byte[] updatedHeader=source.clone();ByteBuffer patch=ByteBuffer.wrap(updatedHeader).order(ByteOrder.LITTLE_ENDIAN);
   ByteArrayOutputStream extra=new ByteArrayOutputStream();int changed=0,skipped=0,strings=0;
-  for(Entry e:entries){progress.update("Unity kaynakları",Math.min(entries.size(),changed+skipped+1),entries.size());
+  int processed=0;for(Entry e:entries){JobControl.check();progress.update("Unity kaynakları • "+assetName+" • nesne "+(processed+1)+"/"+entries.size(),processed++,entries.size());
    try{
     byte[] replacement;int textCount=0;if(e.clazz==49){UnityText.Edit t=UnityText.translate(source,e.start,e.size,tr,cache);replacement=t.bytes;textCount=t.count;}else{if(hasSprites){skipped++;continue;}replacement=texture(source,e,major,minor,opts,ai,archive,assetName);}
     if(replacement==null){skipped++;continue;}
@@ -54,9 +54,9 @@ final class UnityTextures {
     while(source.length+extra.size()<absolute)extra.write(0);
     extra.write(replacement);if(format>=22){patch.putLong(e.pointer,absolute-offset);patch.putInt(e.pointer+8,replacement.length);}else{patch.putInt(e.pointer,absolute-offset);patch.putInt(e.pointer+4,replacement.length);}
     if(e.clazz==49)strings+=textCount;else changed++;
-   }catch(Exception|OutOfMemoryError ex){skipped++;}
+   }catch(Exception|OutOfMemoryError ex){JobControl.check();skipped++;}
   }
-  if(changed==0&&strings==0)return new Edited(null,0,skipped,version);
+  JobControl.check();if(changed==0&&strings==0)return new Edited(null,0,skipped,version);
   int size=source.length+extra.size();ByteBuffer big=ByteBuffer.wrap(updatedHeader).order(ByteOrder.BIG_ENDIAN);if(format>=22)big.putLong(24,size);else big.putInt(4,size);
   ByteArrayOutputStream out=new ByteArrayOutputStream(size);out.write(updatedHeader);extra.writeTo(out);Edited edited=new Edited(out.toByteArray(),changed,skipped,version);edited.strings=strings;return edited;
  }
