@@ -39,10 +39,10 @@ final class UnityText {
   for(int i=0;i<header.size();i++){String h=header.get(i).value.toLowerCase(Locale.ROOT);if(localization?h.equals("english"):ITEMS.contains(name)?h.equals("name"):name.equals("daily_quest")?h.equals("description"):h.equals("name")||h.equals("description"))cols.add(i);}
   if(cols.isEmpty()||(!localization&&!header.get(0).value.equalsIgnoreCase("ID"))||(localization&&!header.get(0).value.equalsIgnoreCase("KEY")))return new Edit(null,0);
   int count=0;StringBuilder out=new StringBuilder();if(bom)out.append('\ufeff');
-  for(int r=0;r<rows.size();r++){Row row=rows.get(r);for(int c=0;c<row.cells.size();c++){if(c>0)out.append(',');Cell cell=row.cells.get(c);String s=cell.value;
+  for(int r=0;r<rows.size();r++){JobControl.check();Row row=rows.get(r);for(int c=0;c<row.cells.size();c++){if(c>0)out.append(',');Cell cell=row.cells.get(c);String s=cell.value;
     boolean safe=r>0&&row.cells.size()==header.size()&&cols.contains(c)&&!s.trim().isEmpty()&&s.length()<=1000&&s.matches("(?s).*[A-Za-z].*")&&!s.matches("(?s).*[{}<>%].*")&&!s.contains("://");
     if(localization&&(row.cells.get(0).value.equalsIgnoreCase("Flag")||row.cells.get(0).value.equalsIgnoreCase("Language")))safe=false;
-    if(safe){String v=cache.get(s);if(v==null){v=Tasks.await(tr.translate(s));if(cache.size()<10000)cache.put(s,v);}
+    if(safe){String v=cache.get(s);if(v==null){JobControl.stage("Türkçeleştiriliyor • "+name,r,rows.size());v=JobControl.await(tr.translate(s),30,"Metin çevirisi");if(cache.size()<10000)cache.put(s,v);}
      if(!v.equals(s)&&!v.trim().isEmpty()){if(cell.raw.startsWith("\""))out.append('"').append(v.replace("\"","\"\"")).append('"');else out.append(v.replace(',',';').replace('\n',' ').replace('\r',' ').replace('"','\''));count++;continue;}}
     out.append(cell.raw);
   }out.append(row.end);}
