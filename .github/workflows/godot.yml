@@ -1,0 +1,78 @@
+name: Godot recovery and HTML5 build
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [GodotWeb, GodotRecover]
+        required: true
+      job_archive:
+        description: Repository-relative authorized ZIP or PCK/APK
+        required: true
+        type: string
+      godot_version:
+        description: Matching Godot 4.3+ stable editor (e.g. 4.3-stable)
+        default: 4.3-stable
+        type: string
+      gdre_tag:
+        description: Official GDRETools release tag (recovery only)
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Validate input
+        env:
+          ARCHIVE: ${{ inputs.job_archive }}
+        run: |
+          python3 -c 'import pathlib,os; p=pathlib.Path(os.environ["ARCHIVE"]).resolve(); assert p.is_relative_to(pathlib.Path.cwd()) and p.is_file()'
+      - name: Install matching official Godot editor and Web templates
+        if: inputs.operation == 'GodotWeb'
+        env:
+          VERSION: ${{ inputs.godot_version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^4\.[0-9]+(\.[0-9]+)?-stable$ ]]
+          mkdir -p "$RUNNER_TEMP/godot"
+          cd "$RUNNER_TEMP/godot"
+          curl -fL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/$VERSION/Godot_v${VERSION}_linux.x86_64.zip" -o editor.zip
+          curl -fL --retry 3 "https://github.com/godotengine/godot-builds/releases/download/$VERSION/Godot_v${VERSION}_export_templates.tpz" -o templates.zip
+          unzip -q editor.zip
+          version_dir="${VERSION/-/.}"
+          mkdir -p "$HOME/.local/share/godot/export_templates/$version_dir"
+          unzip -q templates.zip 'templates/web*' -d "$RUNNER_TEMP/godot"
+          cp templates/web* "$HOME/.local/share/godot/export_templates/$version_dir/"
+          echo "GODOT_BIN=$RUNNER_TEMP/godot/Godot_v${VERSION}_linux.x86_64" >> "$GITHUB_ENV"
+      - name: Download official GDRETools Linux release
+        if: inputs.operation == 'GodotRecover'
+        env:
+          TAG: ${{ inputs.gdre_tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$TAG"
+          mkdir -p "$RUNNER_TEMP/gdre"
+          gh release download "$TAG" -R GDRETools/gdsdecomp --pattern '*linux*.zip' --dir "$RUNNER_TEMP/gdre"
+          for f in "$RUNNER_TEMP/gdre/"*.zip; do unzip -q "$f" -d "$RUNNER_TEMP/gdre"; done
+          bin="$(find "$RUNNER_TEMP/gdre" -type f \( -name 'gdre_tools' -o -name 'gdre_tools.x86_64' -o -name '*linux*x86_64' \) -print -quit)"
+          test -n "$bin"
+          chmod +x "$bin"
+          echo "GODOT_BIN=$bin" >> "$GITHUB_ENV"
+      - name: Recover or export
+        env:
+          ARCHIVE: ${{ inputs.job_archive }}
+          MODE: ${{ inputs.operation }}
+        run: python3 tools/godot_job.py "$ARCHIVE" "$MODE" godot-work "$GODOT_BIN" godot-output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Godot-${{ inputs.operation }}
+          path: godot-output/
+          if-no-files-found: error

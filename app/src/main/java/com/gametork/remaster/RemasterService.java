@@ -80,6 +80,10 @@ public final class RemasterService extends Service {
     success=out.isFile();result=r.summary()+"\n"+r.detail.substring(0,Math.min(1800,r.detail.length()));
    }else if(j.mode.equals("web")){
     StringBuilder log=new StringBuilder();int i=0;for(File f:j.files){c.progress("HTML5 kaynakları • "+f.getName(),i++,j.files.size());try{WebExport.extract(f,staging);success=true;log.append(f.getName()).append(": Web kaynakları çıkarıldı; bu bir yerel motor dönüşümü değildir. Tarayıcı testi yapılmadı.\n");}catch(Exception ex){JobControl.check();log.append(f.getName()).append(": ").append(ex.getMessage()).append("\n");}}result=log.toString();
+   }else if(j.mode.equals("motor")){
+    c.progress("Oyun motoru tespit ediliyor",0,0);MotorJob.Info info=MotorJob.scan(j.files);result=info.report();File report=new File(staging,"motor-raporu.txt");try(OutputStream out=new FileOutputStream(report)){out.write(result.getBytes(java.nio.charset.StandardCharsets.UTF_8));}success=true;
+   }else if(j.mode.startsWith("godot:")){
+    c.progress("Godot iş paketi hazırlanıyor",0,0);String mode=j.mode.substring(6);MotorJob.godot(j.files,staging,mode);success=true;result="Godot iş paketi hazır. Yetkili kaynakları yalnız özel depoda kullanın. GitHub Godot iş akışını ayrıca başlatın; oyun henüz derlenmedi.";
    }else if(j.mode.startsWith("unity:")){
     c.progress("Unity iş paketi hazırlanıyor",0,0);UnityJob.create(j.files,staging,j.mode.substring(6));JobControl.check();success=true;result="Unity iş paketi hazır. GitHub işlemi ayrıca başlatılmalı; kurtarma veya WebGL derlemesi henüz yapılmadı.";
    }else throw new IOException("Bilinmeyen işlem");

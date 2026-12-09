@@ -26,6 +26,8 @@ jobs:
           curl --fail --location --retry 3 'https://huggingface.co/SceneWorks/real-esrgan-onnx/resolve/main/real_esrgan_x2.onnx' -o app/src/main/assets/real_esrgan_x2.onnx
           echo '7115ba92e8a1bfa63d68558ef006ef3d91273a068d321b1439f8bb1c9179002c  app/src/main/assets/real_esrgan_x2.onnx' | sha256sum -c -
           curl --fail --location --retry 3 'https://raw.githubusercontent.com/xinntao/Real-ESRGAN/master/LICENSE' -o app/src/main/assets/Real-ESRGAN-LICENSE.txt
+      - name: Source export regression tests
+        run: python3 -m unittest discover -s tools -p 'test_*.py'
       - run: gradle --no-daemon :app:assembleDebug
       - run: |
           mkdir -p dist

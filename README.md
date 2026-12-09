@@ -39,3 +39,9 @@ Local UnityPy bridge (not embedded in APK): install UnityPy and Pillow in a comp
 
 ## v0.7.2 — Background processing
 Remaster, OBB scan/export, Unity job preparation and HTML extraction run in a foreground dataSync service, with a partial wake lock while active (maximum 6 hours). Android 13+ notification permission is requested. Notifications display current stage, actual stage counts when known, elapsed time and cancellation, then a completion/error notification. The activity reconnects to the same service after reopening. Source files remain untouched; results are staged separately before publishing. Android 15 imposes a shared 6-hour background service budget; forced stop, process death or vendor battery restrictions can interrupt work. Interrupted jobs cannot resume from a checkpoint yet. File picker import, manual external file export, and Android installation are not migrated to the foreground service. No physical-device runtime test has been performed.
+
+## v0.8.0 — motor araçları
+- Motor raporu: HTML5, Unity, Godot, Unreal, Android, C/C++ ve Java/Kotlin kaynak işaretleri. Eksik veya şifreli kaynaklar teşhis edilemeyebilir.
+- Araçlar > Oyun Motorları: Godot APK/PCK kurtarma paketi (GDRETools), Godot kaynak ZIP Web derleme paketi. İş akışı: Actions > Godot recovery and HTML5 build. Yetkili özel depoda çalıştırın; APK/oyun kaynakları otomatik yüklenmez. Kurtarma için resmi GDRE release tag seçin. Kaynak Web derlemesi için projenin uyumlu Godot 4.3+ sürümü, GDScript ve Compatibility renderer gerekir. Çıktı HTML/JS/WASM/PCK kontrolünden geçer; tam oynanış doğrulaması değildir.
+- Unity kurtarma ve kaynak WebGL akışı korunur. Unreal UE Viewer kaynak çıkarımıdır. C/C++ ve Java/Kotlin motorları için kaynak portu gerekir; otomatik APK→HTML5 dönüşümü yoktur.
+- Orijinal hassas dokular korunur; Türkçeleştirme CSV/JSON ve Unity metin tablolarını kapsar; tüm metinler veya fiziksel cihaz testleri garanti edilmez.
