@@ -33,6 +33,11 @@ final class UnityText {
   int lenPos=b.position(),len=b.getInt();if(len<=0||len>1048576||len>b.remaining())return new Edit(null,0);
   byte[] raw=new byte[len];b.get(raw);if(b.remaining()>3)return new Edit(null,0);while(b.hasRemaining())if(b.get()!=0)return new Edit(null,0);
   if(!ITEMS.contains(name)&&!name.matches("(?i).*(locali[sz]ation|language|strings|messages|dialogue|dialog|quest|achievement|tutorial|subtitle|menu|item|mission|text|story).*"))return new Edit(null,0);
+  Edit translated=csv(raw,name,tr,cache);if(translated.bytes==null)return translated;
+  byte[] payload=translated.bytes;
+  byte[] result=new byte[(lenPos+4+payload.length+3)&~3];System.arraycopy(source,start,result,0,lenPos);ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN).putInt(lenPos,payload.length);System.arraycopy(payload,0,result,lenPos+4,payload.length);return new Edit(result,translated.count);
+ }
+ static Edit csv(byte[] raw,String name,Translator tr,Map<String,String> cache)throws Exception{
   String csv=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
   boolean bom=csv.startsWith("\ufeff");if(bom)csv=csv.substring(1);List<Row> rows=parse(csv);if(rows.size()<2)return new Edit(null,0);
   List<Cell> header=rows.get(0).cells;Set<Integer> cols=new HashSet<>();boolean localization=name.matches(".*(locali[sz]ation|language|strings|messages).*");
@@ -40,13 +45,12 @@ final class UnityText {
   if(cols.isEmpty()||!Arrays.asList("id","key","identifier","stringid","string_id").contains(header.get(0).value.trim().toLowerCase(Locale.ROOT)))return new Edit(null,0);
   int count=0;StringBuilder out=new StringBuilder();if(bom)out.append('\ufeff');
   for(int r=0;r<rows.size();r++){JobControl.check();Row row=rows.get(r);for(int c=0;c<row.cells.size();c++){if(c>0)out.append(',');Cell cell=row.cells.get(c);String s=cell.value;
-    boolean safe=r>0&&row.cells.size()==header.size()&&cols.contains(c)&&!s.trim().isEmpty()&&s.length()<=1000&&s.matches("(?s).*[A-Za-z].*")&&!s.matches("(?s).*[{}<>%].*")&&!s.contains("://");
+    boolean safe=r>0&&row.cells.size()==header.size()&&cols.contains(c)&&!s.trim().isEmpty()&&s.length()<=1000&&s.matches("(?s).*[A-Za-z].*")&&!s.contains("://");
     if(localization&&(row.cells.get(0).value.equalsIgnoreCase("Flag")||row.cells.get(0).value.equalsIgnoreCase("Language")))safe=false;
-    if(safe){String v=cache.get(s);if(v==null){JobControl.stage("Türkçeleştiriliyor • "+name,r,rows.size());v=JobControl.await(tr.translate(s),30,"Metin çevirisi");if(cache.size()<10000)cache.put(s,v);}
-     if(v!=null&&!v.equals(s)&&!v.trim().isEmpty()){if(cell.raw.startsWith("\""))out.append('"').append(v.replace("\"","\"\"")).append('"');else out.append(v.replace(',',';').replace('\n',' ').replace('\r',' ').replace('"','\''));count++;continue;}}
+    if(safe){JobControl.stage("Türkçeleştiriliyor • "+name,r,rows.size());String v=Engine.translateHuman(s,tr,cache);
+     if(v!=null&&!v.equals(s)&&!v.trim().isEmpty()){if(cell.raw.startsWith("\"")||v.indexOf(',')>=0||v.indexOf('"')>=0||v.indexOf('\n')>=0||v.indexOf('\r')>=0)out.append('"').append(v.replace("\"","\"\"")).append('"');else out.append(v);count++;continue;}}
     out.append(cell.raw);
   }out.append(row.end);}
-  if(count==0)return new Edit(null,0);byte[] payload=out.toString().getBytes(StandardCharsets.UTF_8);
-  byte[] result=new byte[(lenPos+4+payload.length+3)&~3];System.arraycopy(source,start,result,0,lenPos);ByteBuffer.wrap(result).order(ByteOrder.LITTLE_ENDIAN).putInt(lenPos,payload.length);System.arraycopy(payload,0,result,lenPos+4,payload.length);return new Edit(result,count);
+  if(count==0)return new Edit(null,0);return new Edit(out.toString().getBytes(StandardCharsets.UTF_8),count);
  }
 }

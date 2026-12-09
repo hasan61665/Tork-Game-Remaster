@@ -8,6 +8,8 @@ final class Il2cppText {
  // Exact, manually reviewed user-facing strings only. Never translate identifiers.
  static final Map<String,String> TR=new LinkedHashMap<>();
  static{
+ // Exact UI labels only; leave arbitrary literals and identifiers untouched.
+ TR.put("Play","Oyna");TR.put("New Game","Yeni Oyun");TR.put("Continue","Devam Et");TR.put("Settings","Ayarlar");TR.put("Options","Seçenekler");TR.put("Main Menu","Ana Menü");TR.put("Pause","Duraklat");TR.put("Resume","Devam Et");TR.put("Exit Game","Oyundan Çık");TR.put("Quit Game","Oyundan Çık");TR.put("Game Over","Oyun Bitti");TR.put("Mission Complete","Görev Tamamlandı");TR.put("Mission Failed","Görev Başarısız");TR.put("Loading...","Yükleniyor...");TR.put("Are you sure?","Emin misin?");TR.put("Retry","Tekrar Dene");TR.put("Inventory","Envanter");TR.put("Achievements","Başarılar");
  TR.put("Health prolongs life","Sağlık yaşam süresini uzatır");
  TR.put("Constitution increases health","Dayanıklılık sağlığı artırır");
  TR.put("Go, find the horse in the scene!","Git ve bölgedeki atı bul!");
