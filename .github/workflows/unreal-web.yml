@@ -1,0 +1,41 @@
+name: Unreal Engine 4 HTML5 source build
+on:
+  workflow_dispatch:
+    inputs:
+      archive:
+        description: Reviewed authorized source ZIP or UnrealWeb job inside private repo
+        type: string
+        required: true
+      trusted_source:
+        description: Source and plugins reviewed and trusted for execution on isolated runner
+        type: boolean
+        required: true
+        default: false
+permissions:
+  contents: read
+jobs:
+  build:
+    if: inputs.trusted_source && github.event.repository.private
+    runs-on: [self-hosted, Windows, X64, unreal-html5]
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+      - name: Build with preinstalled licensed HTML5-enabled UE4
+        env:
+          ARCHIVE: ${{ inputs.archive }}
+        shell: pwsh
+        run: |
+          if (-not $env:UE_HTML5_ROOT) { throw "Set UE_HTML5_ROOT on isolated runner" }
+          python -c 'import os,pathlib; p=pathlib.Path(os.environ["ARCHIVE"]).resolve(); assert p.is_relative_to(pathlib.Path.cwd()) and p.is_file()'
+          $work = Join-Path $env:RUNNER_TEMP "tork-ue-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          $out = Join-Path $env:GITHUB_WORKSPACE "unreal-output-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT"
+          python tools/unreal_web.py "$env:ARCHIVE" "$work" "$out" "$env:UE_HTML5_ROOT"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Unreal-HTML5
+          path: unreal-output-*/
+          if-no-files-found: error

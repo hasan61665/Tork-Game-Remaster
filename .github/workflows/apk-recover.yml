@@ -1,0 +1,41 @@
+name: APK source recovery (JADX)
+on:
+  workflow_dispatch:
+    inputs:
+      archive:
+        description: Authorized APK, APKS, XAPK or recovery job ZIP inside private repository
+        type: string
+        required: true
+permissions:
+  contents: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download pinned official JADX release
+        run: |
+          mkdir -p "$RUNNER_TEMP/jadx"
+          curl -fL --retry 3 https://github.com/skylot/jadx/releases/download/v1.5.3/jadx-1.5.3.zip -o "$RUNNER_TEMP/jadx.zip"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          chmod +x "$RUNNER_TEMP/jadx/bin/jadx"
+      - name: Recover source
+        env:
+          ARCHIVE: ${{ inputs.archive }}
+        run: |
+          python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["ARCHIVE"]).resolve(); assert p.is_relative_to(pathlib.Path.cwd()) and p.is_file()'
+          python3 tools/recovery_job.py "$ARCHIVE" recovery-work recovery-output "$RUNNER_TEMP/jadx/bin/jadx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: APK-Recovery-Report
+          path: recovery-output/
+          if-no-files-found: warn

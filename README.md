@@ -48,3 +48,8 @@ Remaster, OBB scan/export, Unity job preparation and HTML extraction run in a fo
 
 ### C/C++ ve libGDX web kaynak derleme
 Actions > C++ and libGDX source HTML5 build. Sadece yetkili, incelenmiş kaynak ZIP'i özel depoda kullanın. Emscripten uyumlu CMake projesi veya HTML/GWT modülü olan libGDX projesi gerekir. CMake çıktısı index.html üretmelidir; libGDX için web_output çoğunlukla dist. APK, DEX ve SO dosyaları kaynak proje yerine geçmez. Yerel HTML varlık referansları kontrol edilir; tarayıcıda oynanış testi değildir.
+
+## v0.8.1 — Unreal HTML5 ve APK kurtarma
+- Unreal kaynak proje paketi ve Windows self-hosted runner iş akışı. Yalnız özel depoda, incelenmiş kaynaklarla, geçerli Epic erişimi/lisansı ve önceden derlenmiş UE4.24/4.27 HTML5 platform uzantısı olan izole derleme bilgisayarında çalışır. Runner etiketi: unreal-html5. Ortam değişkeni UE_HTML5_ROOT motor kökünü göstermelidir. Kurulum: https://github.com/SpeculativeCoder/UnrealEngine-HTML5-ES3. Bu motor APK içine dahil edilmez. UE3/UE5 veya cooked APK otomatik kaynak porta dönüşmez.
+- JADX v1.5.3 ile APK/APKS/XAPK kaynak kurtarma; DEX kodu ve kaynaklar çıktıya alınır, native SO envanteri raporlanır. APK çalıştırılmaz. Eksik decompilation veya native kod nedeniyle orijinal proje garantisi yok. Çıktı HTML5 değildir.
+- GitHub'a oyun dosyaları otomatik yüklenmez. Yalnız değiştirme/işleme yetkisi bulunan dosyaları özel depoda kullanın. Unreal/JADX motor akışları gerçek oyun üzerinde doğrulanmamıştır.
