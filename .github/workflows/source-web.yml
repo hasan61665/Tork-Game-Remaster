@@ -1,0 +1,68 @@
+name: C++ and libGDX source HTML5 build
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [Emscripten, LibGDX]
+        required: true
+      archive:
+        description: Authorized source ZIP path inside repository
+        type: string
+        required: true
+      project_root:
+        description: Relative project folder in ZIP (use . for root)
+        default: .
+        type: string
+      web_output:
+        description: Relative output folder under CMake build or html/build (e.g. dist)
+        default: .
+        type: string
+      emsdk_version:
+        description: Emscripten SDK version
+        default: 3.1.64
+        type: string
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          lfs: true
+      - uses: actions/setup-java@v4
+        if: inputs.operation == 'LibGDX'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v4
+        if: inputs.operation == 'LibGDX'
+      - name: Install Emscripten
+        if: inputs.operation == 'Emscripten'
+        env:
+          VERSION: ${{ inputs.emsdk_version }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install "$VERSION"
+          "$RUNNER_TEMP/emsdk/emsdk" activate "$VERSION"
+      - name: Build reviewed Web source
+        env:
+          ARCHIVE: ${{ inputs.archive }}
+          MODE: ${{ inputs.operation }}
+          PROJECT_ROOT: ${{ inputs.project_root }}
+          WEB_OUTPUT: ${{ inputs.web_output }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import pathlib,os; p=pathlib.Path(os.environ["ARCHIVE"]).resolve(); assert p.is_relative_to(pathlib.Path.cwd()) and p.is_file()'
+          if [ "$MODE" = Emscripten ]; then source "$RUNNER_TEMP/emsdk/emsdk_env.sh"; fi
+          python3 tools/source_web.py "$ARCHIVE" "$MODE" source-work source-output --project-root "$PROJECT_ROOT" --web-output "$WEB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HTML5-${{ inputs.operation }}
+          path: source-output/
+          if-no-files-found: error

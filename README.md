@@ -45,3 +45,6 @@ Remaster, OBB scan/export, Unity job preparation and HTML extraction run in a fo
 - Araçlar > Oyun Motorları: Godot APK/PCK kurtarma paketi (GDRETools), Godot kaynak ZIP Web derleme paketi. İş akışı: Actions > Godot recovery and HTML5 build. Yetkili özel depoda çalıştırın; APK/oyun kaynakları otomatik yüklenmez. Kurtarma için resmi GDRE release tag seçin. Kaynak Web derlemesi için projenin uyumlu Godot 4.3+ sürümü, GDScript ve Compatibility renderer gerekir. Çıktı HTML/JS/WASM/PCK kontrolünden geçer; tam oynanış doğrulaması değildir.
 - Unity kurtarma ve kaynak WebGL akışı korunur. Unreal UE Viewer kaynak çıkarımıdır. C/C++ ve Java/Kotlin motorları için kaynak portu gerekir; otomatik APK→HTML5 dönüşümü yoktur.
 - Orijinal hassas dokular korunur; Türkçeleştirme CSV/JSON ve Unity metin tablolarını kapsar; tüm metinler veya fiziksel cihaz testleri garanti edilmez.
+
+### C/C++ ve libGDX web kaynak derleme
+Actions > C++ and libGDX source HTML5 build. Sadece yetkili, incelenmiş kaynak ZIP'i özel depoda kullanın. Emscripten uyumlu CMake projesi veya HTML/GWT modülü olan libGDX projesi gerekir. CMake çıktısı index.html üretmelidir; libGDX için web_output çoğunlukla dist. APK, DEX ve SO dosyaları kaynak proje yerine geçmez. Yerel HTML varlık referansları kontrol edilir; tarayıcıda oynanış testi değildir.

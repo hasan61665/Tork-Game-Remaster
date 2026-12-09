@@ -5,6 +5,8 @@ from unity_prepare import unpack
 def prepare(archive, mode, work):
     work.mkdir(parents=True, exist_ok=False)
     job = work / "job"
+    if mode == "GodotRecover" and archive.suffix.lower() in (".pck", ".apk"):
+        return archive
     unpack(archive, job)
     manifest = job / "tork-job.json"
     if manifest.exists():
