@@ -50,6 +50,8 @@ final class UnityTextures {
    try{
     byte[] replacement;int textCount=0;if(e.clazz==49){UnityText.Edit t=UnityText.translate(source,e.start,e.size,tr,cache);replacement=t.bytes;textCount=t.count;}else{if(hasSprites){skipped++;continue;}replacement=texture(source,e,major,minor,opts,ai,archive,assetName);}
     if(replacement==null){skipped++;continue;}
+    // Texture replacements must be byte-for-byte the same size. Keep offsets and sidecars unchanged.
+    if(e.clazz==28){if(replacement.length!=e.size){skipped++;continue;}System.arraycopy(replacement,0,updatedHeader,e.start,e.size);changed++;continue;}
     int absolute=align(source.length+extra.size(),8);if((long)absolute+replacement.length>MAX_OUT){skipped++;continue;}
     while(source.length+extra.size()<absolute)extra.write(0);
     extra.write(replacement);if(format>=22){patch.putLong(e.pointer,absolute-offset);patch.putInt(e.pointer+8,replacement.length);}else{patch.putInt(e.pointer,absolute-offset);patch.putInt(e.pointer+4,replacement.length);}
@@ -63,7 +65,7 @@ final class UnityTextures {
  static byte[] texture(byte[] src,Entry e,int major,int minor,Engine.Options opts,Upscale ai,ZipFile archive,String assetName)throws Exception{
   ByteBuffer b=ByteBuffer.wrap(src,e.start,e.size).slice().order(ByteOrder.LITTLE_ENDIAN);
   int nameSize=b.getInt();require(nameSize>=0&&nameSize<=4096&&nameSize<=b.remaining(),"Texture name");byte[] nameBytes=new byte[nameSize];b.get(nameBytes);String name=new String(nameBytes,StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);b.position(align(b.position(),4));
-  if(name.matches(".*(atlas|sprite|font|normal|lightmap|mask|roughness|metallic|occlusion|lookup|lut|icon|ui_|particle|shadow|depth|alpha|bump).*"))return null;
+  if(Engine.protectedTexture(name))return null;
   if(major>=2017){skip(b,4);skip(b,1);if(major>=2020)skip(b,1);b.position(align(b.position(),4));}
   int dimPos=b.position(),w=b.getInt(),h=b.getInt(),complete=b.getInt();
   if(major>=2020){int stripped=b.getInt();if(stripped!=0)return null;}
@@ -86,30 +88,26 @@ final class UnityTextures {
    data=new byte[topSize];b.get(data);skip(b,n-topSize);
    b.position(align(b.position(),4));if(b.remaining()!=streamBytes)return null;
    while(b.hasRemaining())if(b.get()!=0)return null;
-  }else if(n==0){
-   if(b.remaining()<streamBytes||archive==null)return null;
-   long streamOffset=major>=2020?b.getLong():Integer.toUnsignedLong(b.getInt());
-   long streamSize=Integer.toUnsignedLong(b.getInt());int pathLen=b.getInt();
-   if(pathLen<=0||pathLen>4096||pathLen>b.remaining()||streamOffset<0||streamSize!=expected)return null;
-   byte[] pathBytes=new byte[pathLen];b.get(pathBytes);String path=new String(pathBytes,StandardCharsets.UTF_8);
-   b.position(align(b.position(),4));if(b.hasRemaining())return null;
-   String basename=path.replace('\\','/');basename=basename.substring(basename.lastIndexOf('/')+1);if(basename.isEmpty()||basename.equals(".")||basename.equals(".."))return null;
-   String parent=assetName.substring(0,assetName.lastIndexOf('/')+1);ZipEntry resource=archive.getEntry(parent+basename);
-   if(resource==null||resource.isDirectory()||resource.getSize()<0||streamOffset>resource.getSize()||streamSize>resource.getSize()-streamOffset)return null;
-   data=new byte[topSize];try(InputStream in=archive.getInputStream(resource)){long left=streamOffset;while(left>0){long k=in.skip(left);if(k>0)left-=k;else if(in.read()<0)throw new EOFException("Unity resource");else left--;}new DataInputStream(in).readFully(data);}
-  }else return null;
+  }else return null; // Streamed textures stay in their original resource sidecars.
   int target=Math.min(opts.limit,Math.max(w,h)*2),nw=Math.round(w*(float)target/Math.max(w,h)),nh=Math.round(h*(float)target/Math.max(w,h));
   if((long)nw*nh>4194304)return null;
-  Bitmap original=decode(data,w,h,fmt),scaled=null;
-  try{scaled=ai==null?Bitmap.createScaledBitmap(original,nw,nh,true):ai.run(original,nw,nh);
-   ByteArrayOutputStream encoded=new ByteArrayOutputStream();Bitmap level=scaled;
-   try{for(int i=0;i<mips;i++){encoded.write(encode(level,fmt));if(i+1<mips){Bitmap next=Bitmap.createScaledBitmap(level,Math.max(1,level.getWidth()/2),Math.max(1,level.getHeight()/2),true);if(level!=scaled&&level!=next)level.recycle();level=next;}}}finally{if(level!=scaled)level.recycle();}
+  Bitmap original=decode(data,w,h,fmt),scaled=null,compatible=null;
+  try{
+   // Unknown alpha channels can be shader data, not transparency.
+   if(!Engine.opaque(original)||ai==null)return null;
+   scaled=ai.run(original,nw,nh);
+   compatible=Bitmap.createScaledBitmap(scaled,w,h,true);
+   if(!Engine.validTexture(original,compatible))return null;
+   ByteArrayOutputStream encoded=new ByteArrayOutputStream();Bitmap level=compatible;
+   try{for(int i=0;i<mips;i++){encoded.write(encode(level,fmt));if(i+1<mips){Bitmap next=Bitmap.createScaledBitmap(level,Math.max(1,level.getWidth()/2),Math.max(1,level.getHeight()/2),true);if(level!=compatible&&level!=next)level.recycle();level=next;}}}finally{if(level!=compatible)level.recycle();}
    byte[] payload=encoded.toByteArray();
-   byte[] out=new byte[align(lenPos+4+payload.length,4)+streamBytes];
-   System.arraycopy(src,e.start,out,0,pixelPos);System.arraycopy(payload,0,out,pixelPos,payload.length);
-   ByteBuffer p=ByteBuffer.wrap(out).order(ByteOrder.LITTLE_ENDIAN);p.putInt(dimPos,nw);p.putInt(dimPos+4,nh);p.putInt(dimPos+8,payload.length);p.putInt(formatPos,fmt);p.putInt(lenPos,payload.length);
+   if(payload.length!=expected)return null;
+   Bitmap verify=decode(Arrays.copyOf(payload,topSize),w,h,fmt);
+   try{if(!Engine.validTexture(original,verify))return null;}finally{verify.recycle();}
+   byte[] out=Arrays.copyOfRange(src,e.start,e.start+e.size);
+   System.arraycopy(payload,0,out,pixelPos,payload.length);
    return out;
-  }finally{if(scaled!=null&&scaled!=original)scaled.recycle();original.recycle();}
+  }finally{if(compatible!=null&&compatible!=scaled&&compatible!=original)compatible.recycle();if(scaled!=null&&scaled!=original)scaled.recycle();original.recycle();}
  }
  static int levelSize(int w,int h,int fmt){return fmt==34?ETC1.getEncodedDataSize(w,h):w*h*(fmt==2||fmt==13?2:fmt==3?3:4);}
  static Bitmap decode(byte[] data,int w,int h,int fmt){

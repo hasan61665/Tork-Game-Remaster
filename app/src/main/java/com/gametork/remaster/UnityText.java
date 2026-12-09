@@ -32,18 +32,18 @@ final class UnityText {
   byte[] nb=new byte[nl];b.get(nb);String name=new String(nb,StandardCharsets.UTF_8).toLowerCase(Locale.ROOT);b.position((b.position()+3)&~3);
   int lenPos=b.position(),len=b.getInt();if(len<=0||len>1048576||len>b.remaining())return new Edit(null,0);
   byte[] raw=new byte[len];b.get(raw);if(b.remaining()>3)return new Edit(null,0);while(b.hasRemaining())if(b.get()!=0)return new Edit(null,0);
-  if(!ITEMS.contains(name)&&!name.equals("daily_quest")&&!name.equals("achievement")&&!name.equals("localization"))return new Edit(null,0);
+  if(!ITEMS.contains(name)&&!name.matches("(?i).*(locali[sz]ation|language|strings|messages|dialogue|dialog|quest|achievement|tutorial|subtitle|menu|item|mission|text|story).*"))return new Edit(null,0);
   String csv=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(raw)).toString();
   boolean bom=csv.startsWith("\ufeff");if(bom)csv=csv.substring(1);List<Row> rows=parse(csv);if(rows.size()<2)return new Edit(null,0);
-  List<Cell> header=rows.get(0).cells;Set<Integer> cols=new HashSet<>();boolean localization=name.equals("localization");
-  for(int i=0;i<header.size();i++){String h=header.get(i).value.toLowerCase(Locale.ROOT);if(localization?h.equals("english"):ITEMS.contains(name)?h.equals("name"):name.equals("daily_quest")?h.equals("description"):h.equals("name")||h.equals("description"))cols.add(i);}
-  if(cols.isEmpty()||(!localization&&!header.get(0).value.equalsIgnoreCase("ID"))||(localization&&!header.get(0).value.equalsIgnoreCase("KEY")))return new Edit(null,0);
+  List<Cell> header=rows.get(0).cells;Set<Integer> cols=new HashSet<>();boolean localization=name.matches(".*(locali[sz]ation|language|strings|messages).*");
+  for(int i=0;i<header.size();i++){String h=header.get(i).value.toLowerCase(Locale.ROOT);if(localization?Arrays.asList("english","en","en-us","en_us","text","value","translation").contains(h):Arrays.asList("name","description","title","text","dialogue","dialog","message","subtitle","objective","hint","displayname","display_name").contains(h))cols.add(i);}
+  if(cols.isEmpty()||!Arrays.asList("id","key","identifier","stringid","string_id").contains(header.get(0).value.trim().toLowerCase(Locale.ROOT)))return new Edit(null,0);
   int count=0;StringBuilder out=new StringBuilder();if(bom)out.append('\ufeff');
   for(int r=0;r<rows.size();r++){JobControl.check();Row row=rows.get(r);for(int c=0;c<row.cells.size();c++){if(c>0)out.append(',');Cell cell=row.cells.get(c);String s=cell.value;
     boolean safe=r>0&&row.cells.size()==header.size()&&cols.contains(c)&&!s.trim().isEmpty()&&s.length()<=1000&&s.matches("(?s).*[A-Za-z].*")&&!s.matches("(?s).*[{}<>%].*")&&!s.contains("://");
     if(localization&&(row.cells.get(0).value.equalsIgnoreCase("Flag")||row.cells.get(0).value.equalsIgnoreCase("Language")))safe=false;
     if(safe){String v=cache.get(s);if(v==null){JobControl.stage("Türkçeleştiriliyor • "+name,r,rows.size());v=JobControl.await(tr.translate(s),30,"Metin çevirisi");if(cache.size()<10000)cache.put(s,v);}
-     if(!v.equals(s)&&!v.trim().isEmpty()){if(cell.raw.startsWith("\""))out.append('"').append(v.replace("\"","\"\"")).append('"');else out.append(v.replace(',',';').replace('\n',' ').replace('\r',' ').replace('"','\''));count++;continue;}}
+     if(v!=null&&!v.equals(s)&&!v.trim().isEmpty()){if(cell.raw.startsWith("\""))out.append('"').append(v.replace("\"","\"\"")).append('"');else out.append(v.replace(',',';').replace('\n',' ').replace('\r',' ').replace('"','\''));count++;continue;}}
     out.append(cell.raw);
   }out.append(row.end);}
   if(count==0)return new Edit(null,0);byte[] payload=out.toString().getBytes(StandardCharsets.UTF_8);
