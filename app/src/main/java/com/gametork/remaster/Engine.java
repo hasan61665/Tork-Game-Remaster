@@ -18,8 +18,8 @@ final class Engine {
  interface Progress{void update(String msg,int done,int total);}
  static class Result{int images,strings,patches,skipped;List<File> outputs=new ArrayList<>();List<String> notes=new ArrayList<>();int changes(){return images+strings+patches;}void note(String s){if(notes.size()<150)notes.add(s);}}
  static class Options{int limit=2048;boolean images=true,translate=false,repair=false;String source="en";File model;}
- static void copy(InputStream in,OutputStream out)throws IOException{byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();out.write(b,0,n);}}
- static byte[] read(InputStream in,int max)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){if(out.size()+n>max)throw new IOException("Dosya sınırı");out.write(b,0,n);}return out.toByteArray();}
+ static void copy(InputStream in,OutputStream out)throws IOException{byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){JobControl.check();if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();out.write(b,0,n);}}
+ static byte[] read(InputStream in,int max)throws IOException{ByteArrayOutputStream out=new ByteArrayOutputStream();byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1){JobControl.check();if(out.size()+n>max)throw new IOException("Dosya sınırı");out.write(b,0,n);}return out.toByteArray();}
  static String lower(String n){return n.toLowerCase(Locale.ROOT);}
  static boolean image(String n){n=lower(n);return !n.endsWith(".9.png")&&(n.endsWith(".png")||n.endsWith(".jpg")||n.endsWith(".jpeg")||n.endsWith(".webp"));}
  static boolean lang(String n,String source){n=lower(n);if(!n.endsWith(".json"))return false;String path="/"+n;if(!(path.contains("/locales/")||path.contains("/i18n/")||path.contains("/localization/")))return false;String b=n.substring(n.lastIndexOf('/')+1,n.length()-5);return b.equals(source)||b.startsWith(source+"-")||b.startsWith(source+"_")||Arrays.asList("strings","messages","text").contains(b);}
@@ -29,7 +29,7 @@ final class Engine {
   if(o instanceof JSONObject){JSONObject j=(JSONObject)o;Iterator<String> it=j.keys();while(it.hasNext()){String k=it.next();j.put(k,translate(j.get(k),tr,cache,r));}return j;}
   if(o instanceof JSONArray){JSONArray a=(JSONArray)o;for(int i=0;i<a.length();i++)a.put(i,translate(a.get(i),tr,cache,r));return a;}
   if(!(o instanceof String))return o;String s=(String)o;if(s.trim().isEmpty()||s.length()>3000||s.matches("(?s).*[<>{}%\\\\].*")||s.contains("://")||(s.matches("[A-Za-z0-9_.:/-]+")&&!SIMPLE.contains(lower(s))))return s;
-  String v=cache.get(s);if(v==null){v=Tasks.await(tr.translate(s));if(cache.size()<10000)cache.put(s,v);}if(!v.equals(s))r.strings++;return v;
+  String v=cache.get(s);if(v==null){JobControl.stage("JSON metni Türkçeleştiriliyor",0,0);v=JobControl.await(tr.translate(s),30,"Metin çevirisi");if(cache.size()<10000)cache.put(s,v);}if(!v.equals(s))r.strings++;return v;
  }
  // Android binary XML: change only an existing literal integer android:targetSdkVersion attribute.
  static byte[] repair(byte[] raw)throws IOException{
@@ -57,12 +57,12 @@ final class Engine {
  }
  static Result process(List<File> files,File dir,Options o,Progress p)throws Exception{
   Result r=new Result();Translator tr=null;Upscale ai=null;Map<String,String> cache=new HashMap<>();try{
-   if(o.translate&&!o.source.equals("tr")){tr=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(o.source).setTargetLanguage("tr").build());p.update("Çeviri modeli hazırlanıyor",0,1);try{Tasks.await(tr.downloadModelIfNeeded());}catch(Exception ex){r.note("Çeviri modeli indirilemedi; yalnız çevrimdışı doğrulanmış IL2CPP eşleşmeleri uygulanabilir.");tr.close();tr=null;}}
-   if(o.images&&o.model!=null)ai=new Upscale(o.model);if(o.images&&ai==null)r.note("ONNX modeli seçilmedi: klasik ölçekleme.");
-   for(File f:files){try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.outputs.add(SplitExport.process(f,dir,o,ai,tr,cache,r,p));continue;}
+   if(o.translate&&!o.source.equals("tr")){tr=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(o.source).setTargetLanguage("tr").build());p.update("Çeviri modeli hazırlanıyor",0,1);try{JobControl.await(tr.downloadModelIfNeeded(),120,"Çeviri modeli indirme");}catch(Exception ex){JobControl.check();r.note("Çeviri modeli indirilemedi; yalnız çevrimdışı doğrulanmış IL2CPP eşleşmeleri uygulanabilir.");tr.close();tr=null;}}
+   if(o.images&&o.model!=null){JobControl.stage("Yapay zekâ modeli açılıyor",0,0);ai=new Upscale(o.model);JobControl.check();}if(o.images&&ai==null)r.note("ONNX modeli seçilmedi: klasik ölçekleme.");
+   for(File f:files){JobControl.check();try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.outputs.add(SplitExport.process(f,dir,o,ai,tr,cache,r,p));continue;}
     int prev=r.changes();if(repack(f,dest,o,ai,tr,cache,r,p,0)&&r.changes()>prev)r.outputs.add(dest);else r.note(f.getName()+": desteklenen değişiklik yok; orijinal arşiv değiştirilmedi.");
-   }catch(Exception|OutOfMemoryError ex){r.skipped++;r.note(f.getName()+": "+ex.getMessage());}}
-   return r;
+   }catch(Exception|OutOfMemoryError ex){JobControl.check();r.skipped++;r.note(f.getName()+": "+ex.getMessage());}}
+   JobControl.check();return r;
   }finally{if(tr!=null)tr.close();if(ai!=null)ai.close();}
  }
  static boolean repack(File f,File dest,Options o,Upscale ai,Translator tr,Map<String,String> cache,Result r,Progress p,int depth)throws Exception{
@@ -70,12 +70,12 @@ final class Engine {
   try{
    try(ZipFile z=new ZipFile(f);ZipOutputStream w=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(tmp)))){
     int done=0;Set<String> replacedParts=new HashSet<>();Enumeration<? extends ZipEntry> es=z.entries();
-    while(es.hasMoreElements()){ZipEntry e=es.nextElement();String n=e.getName();p.update(n,++done,z.size());if(replacedParts.contains(n)||(apk&&signature(n)))continue;
+    while(es.hasMoreElements()){JobControl.check();ZipEntry e=es.nextElement();String n=e.getName();p.update(n,++done,z.size());if(replacedParts.contains(n)||(apk&&signature(n)))continue;
      if((o.images||o.translate)&&lower(n).endsWith(".assets.split0")&&(!apk||n.startsWith("assets/"))){
       UnityTextures.Edited edit=null;ArrayList<String> parts=new ArrayList<>();String base=n.substring(0,n.length()-1);
       try{ByteArrayOutputStream combined=new ByteArrayOutputStream();for(int i=0;i<64;i++){ZipEntry part=z.getEntry(base+i);if(part==null)break;if(part.getSize()<0||part.getSize()>1048576||combined.size()+part.getSize()>UnityTextures.MAX_FILE)throw new IOException("Unity split sınırı");if(i>0&&z.getEntry(base+(i-1)).getSize()!=1048576)throw new IOException("Unity split sırası");parts.add(part.getName());try(InputStream in=z.getInputStream(part)){copy(in,combined);}}
        if(parts.size()>0&&z.getEntry(base+parts.size())==null){edit=UnityTextures.edit(combined.toByteArray(),o,ai,p,z,base.substring(0,base.length()-6),tr,cache);r.skipped+=edit.skipped;}
-      }catch(Exception|OutOfMemoryError ex){r.note("Unity parçaları korundu: "+n+" / "+ex.getMessage());r.skipped++;}
+      }catch(Exception|OutOfMemoryError ex){JobControl.check();r.note("Unity parçaları korundu: "+n+" / "+ex.getMessage());r.skipped++;}
       if(edit!=null&&edit.bytes!=null){for(int pos=0,i=0;pos<edit.bytes.length;pos+=1048576,i++){int len=Math.min(1048576,edit.bytes.length-pos);ZipEntry part=new ZipEntry(base+i);if(e.getTime()>=0)part.setTime(e.getTime());if(e.getMethod()==ZipEntry.STORED){CRC32 crc=new CRC32();crc.update(edit.bytes,pos,len);part.setMethod(ZipEntry.STORED);part.setSize(len);part.setCrc(crc.getValue());}w.putNextEntry(part);w.write(edit.bytes,pos,len);w.closeEntry();}replacedParts.addAll(parts);r.images+=edit.count;r.strings+=edit.strings;r.note("Unity split: "+base+" — "+edit.count+" doku, "+edit.strings+" metin.");continue;}
      }
      byte[] changed=null;File nested=null,nestedOut=null;boolean useNested=false;
@@ -93,9 +93,9 @@ final class Engine {
      try{ZipEntry ne=new ZipEntry(n);if(e.getTime()>=0)ne.setTime(e.getTime());if(e.getMethod()==ZipEntry.STORED&&!useNested){ne.setMethod(ZipEntry.STORED);if(changed==null){ne.setSize(e.getSize());ne.setCrc(e.getCrc());}else{CRC32 c=new CRC32();c.update(changed);ne.setSize(changed.length);ne.setCrc(c.getValue());}}w.putNextEntry(ne);if(changed!=null)w.write(changed);else if(useNested){try(InputStream in=new FileInputStream(nestedOut)){copy(in,w);}}else if(!e.isDirectory()){try(InputStream in=z.getInputStream(e)){copy(in,w);}}w.closeEntry();}finally{if(nested!=null)nested.delete();if(nestedOut!=null)nestedOut.delete();}
     }
    }
-   if(r.changes()==prev)return false;
+   JobControl.check();if(r.changes()==prev)return false;
    if(apk){p.update("APK imzalanıyor",0,1);sign(tmp,dest);r.note("İmza doğrulandı; kurulum ve çalışma henüz doğrulanmadı.");}else if(!tmp.renameTo(dest))throw new IOException("Çıktı taşınamadı");
-   ok=true;return true;
+   JobControl.check();ok=true;return true;
   }finally{tmp.delete();if(!ok)dest.delete();}
  }
 }
