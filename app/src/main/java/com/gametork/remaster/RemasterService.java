@@ -87,7 +87,7 @@ public final class RemasterService extends Service {
    }else if(j.mode.startsWith("godot:")){
     c.progress("Godot iş paketi hazırlanıyor",0,0);String mode=j.mode.substring(6);MotorJob.godot(j.files,staging,mode);success=true;result="Godot iş paketi hazır. Yetkili kaynakları yalnız özel depoda kullanın. GitHub Godot iş akışını ayrıca başlatın; oyun henüz derlenmedi.";
    }else if(j.mode.startsWith("unity:")){
-    c.progress("Unity iş paketi hazırlanıyor",0,0);UnityJob.create(j.files,staging,j.mode.substring(6));JobControl.check();success=true;result="Unity iş paketi hazır. GitHub işlemi ayrıca başlatılmalı; kurtarma veya WebGL derlemesi henüz yapılmadı.";
+    c.progress("Unity iş paketi hazırlanıyor",0,0);UnityJob.create(j.files,staging,j.mode.substring(6));JobControl.check();success=true;result=j.mode.equals("unity:AutoWebGL")?"Unity HTML5 iş paketi hazır. Yetkili dosyalarla özel depoda Unity iş akışını AutoWebGL seçerek başlatın. Kaynak kurtarma, WebGL ve tarayıcı testi henüz çalıştırılmadı.":"Unity iş paketi hazır. GitHub işlemi ayrıca başlatılmalı; kurtarma veya WebGL derlemesi henüz yapılmadı.";
    }else throw new IOException("Bilinmeyen işlem");
    c.progress("Sonuç dosyaları hazırlanıyor",0,0);JobControl.check();
    synchronized(j){JobControl.check();j.finishing=true;}

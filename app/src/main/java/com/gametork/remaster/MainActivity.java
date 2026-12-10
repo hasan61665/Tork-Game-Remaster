@@ -86,7 +86,8 @@ public class MainActivity extends Activity {
  c=card("HTML5","Mevcut web kaynaklarını çıkar.");button(c,"HTML5 dışa aktar",this::webExport,true);
  }
  void unityTools(){layout("Unity Proje Araçları");
- LinearLayout c=card("Unity proje kurtarma","APK, OBB ve DATA dosyalarını bir iş paketi olarak hazırlar. AssetRipper sunucuda çalışır.");
+ LinearLayout c=card("Unity → HTML5","APK/OBB/APKS veya kaynak ZIP seçin. Tek GitHub iş akışında kurtarma, kaynak kontrolü, WebGL derleme ve tarayıcı testi.");button(c,"Unity HTML5 iş paketi hazırla",()->unityJob("AutoWebGL"),true);button(c,"Unity HTML5 derleme sayfası",()->startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://github.com/hasan61665/Tork-Game-Remaster/actions/workflows/unity.yml"))),false);
+ c=card("Unity proje kurtarma","APK, OBB ve DATA dosyalarını bir iş paketi olarak hazırlar. AssetRipper sunucuda çalışır.");
  button(c,"Kurtarma paketi hazırla",()->unityJob("recover"),true);
  c=card("HTML5 / WebGL","Assets ve ProjectSettings içeren Unity proje ZIP dosyası gerekir.");button(c,"WebGL derleme paketi hazırla",()->unityJob("WebGL"),true);
  c=card("Android 15 / ARM64","Kaynak proje ve uyumlu Unity Editor gerekir. Eski 32 bit APK doğrudan dönüştürülemez.");button(c,"Android derleme paketi hazırla",()->unityJob("Android"),true);
