@@ -79,6 +79,12 @@ final class Engine {
    if(o.translate&&!o.source.equals("tr")){tr=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(o.source).setTargetLanguage("tr").build());p.update("Çeviri modeli hazırlanıyor",0,1);try{JobControl.await(tr.downloadModelIfNeeded(),120,"Çeviri modeli indirme");}catch(Exception ex){JobControl.check();r.note("Çeviri modeli indirilemedi; yalnız çevrimdışı doğrulanmış IL2CPP eşleşmeleri uygulanabilir.");tr.close();tr=null;}}
    if(o.images&&o.model!=null){JobControl.stage("Yapay zekâ modeli açılıyor",0,0);try{ai=new Upscale(o.model);}catch(Exception ex){JobControl.check();r.note("AI modeli açılamadı; Unity dokuları korunuyor: "+ex.getMessage());}JobControl.check();}if(o.images&&ai==null)r.note("ONNX modeli seçilmedi: bağımsız görsellerde klasik ölçekleme; Unity dokuları korunur.");
    for(File f:files){JobControl.check();try{File dest=new File(dir,f.getName());if(dest.exists())throw new IOException("Aynı adlı çıktı");if(lower(f.getName()).endsWith(".xapk")||lower(f.getName()).endsWith(".apks")){r.outputs.add(SplitExport.process(f,dir,o,ai,tr,cache,r,p));continue;}
+    if(HtmlGraphics.isHtml(f.getName())){
+     if(!o.images){r.note(f.getName()+": HTML için grafik işlemini etkinleştirin.");continue;}
+     int count=HtmlGraphics.file(f,dest,o,ai,r,p);r.images+=count;
+     if(count>0)r.outputs.add(dest);else r.note(f.getName()+": değiştirilebilir gömülü görsel bulunmadı.");
+     continue;
+    }
     int prev=r.changes();if(repack(f,dest,o,ai,tr,cache,r,p,0)&&r.changes()>prev)r.outputs.add(dest);else r.note(f.getName()+": desteklenen değişiklik yok; orijinal arşiv değiştirilmedi.");
    }catch(Exception|OutOfMemoryError ex){JobControl.check();r.skipped++;r.note(f.getName()+": "+ex.getMessage());}}
    JobControl.check();return r;
@@ -101,7 +107,13 @@ final class Engine {
      try{
       if(!e.isDirectory()&&apk&&o.repair&&n.equals("AndroidManifest.xml")){try(InputStream in=z.getInputStream(e)){changed=repair(read(in,4*1024*1024));if(changed!=null){r.patches++;r.note("Hedef SDK 24 olarak değiştirildi; çalışma testi gerekli.");}}}
       else if(!e.isDirectory()&&(!apk||n.startsWith("assets/"))){
-       if(o.images&&image(n)&&e.getSize()<=32L*1024*1024){try(InputStream in=z.getInputStream(e)){changed=upscale(read(in,32*1024*1024),n,o,ai);if(changed!=null)r.images++;}}
+       if(o.images&&HtmlGraphics.isHtml(n)&&ai!=null){
+        nestedOut=File.createTempFile("html-improved",".tmp",dest.getParentFile());
+        try(InputStream in=z.getInputStream(e);OutputStream out=new FileOutputStream(nestedOut)){
+         int count=HtmlGraphics.rewrite(in,out,o,ai,r,p);if(count>0){useNested=true;r.images+=count;}
+        }
+       }
+       else if(o.images&&image(n)&&e.getSize()<=32L*1024*1024){try(InputStream in=z.getInputStream(e)){changed=upscale(read(in,32*1024*1024),n,o,ai);if(changed!=null)r.images++;}}
        else if((o.images||o.translate)&&(lower(n).endsWith(".assets")||lower(n).matches("assets/bin/data/[0-9a-f]{32}"))&&e.getSize()>0&&e.getSize()<=UnityTextures.MAX_FILE){try(InputStream in=z.getInputStream(e)){UnityTextures.Edited u=UnityTextures.edit(read(in,UnityTextures.MAX_FILE),o,ai,p,z,n,tr,cache);changed=u.bytes;r.images+=u.count;r.strings+=u.strings;r.skipped+=u.skipped;r.note("Unity "+u.version+" • "+n+": "+u.count+" doku yükseltildi, "+u.strings+" metin çevrildi, "+u.skipped+" atlandı.");}}
        else if(o.translate&&o.source.equals("en")&&lower(n).endsWith("/global-metadata.dat")&&e.getSize()>0&&e.getSize()<=32L*1024*1024){try(InputStream in=z.getInputStream(e)){Il2cppText.Result t=Il2cppText.translate(read(in,32*1024*1024));changed=t.bytes;r.strings+=t.count;r.note("IL2CPP v31: "+t.count+" doğrulanmış metin eşleşmesi; deneysel, açılış testi gerekli.");}}
        else if(tr!=null&&lang(n,o.source)&&e.getSize()<=1024*1024){try(InputStream in=z.getInputStream(e)){byte[] raw=read(in,1024*1024);if(lower(n).endsWith(".csv")){UnityText.Edit t=UnityText.csv(raw,"localization",tr,cache);changed=t.bytes;r.strings+=t.count;}else{Object obj=new JSONTokener(new String(raw,StandardCharsets.UTF_8)).nextValue();Result local=new Result();if(obj instanceof JSONObject||obj instanceof JSONArray){Object v=translate(obj,tr,cache,local);if(local.strings>0){changed=v.toString().getBytes(StandardCharsets.UTF_8);r.strings+=local.strings;}}}}}
