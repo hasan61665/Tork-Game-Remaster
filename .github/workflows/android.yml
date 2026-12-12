@@ -1,10 +1,10 @@
 name: Android APK
 on:
   push:
-    branches: [main]
+    branches: [neural-graphics-html]
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -37,9 +37,3 @@ jobs:
         with:
           name: Tork-Game-Remaster-APK
           path: dist/Tork-Game-Remaster.apk
-      - name: Publish test APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag="build-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" dist/Tork-Game-Remaster.apk --title "Tork Game Remaster test ${GITHUB_RUN_NUMBER}" --notes "Debug APK; imza kontrolü yapıldı, telefon ve oyun uyumluluğu ayrıca test edilmelidir." --prerelease
