@@ -11,6 +11,7 @@ final class Diagnosis {
  static boolean special(String n){n=Engine.lower(n);return n.endsWith(".xxx")||n.endsWith(".upk")||n.endsWith(".tfc")||n.endsWith(".u")||n.endsWith(".pcc")||n.endsWith(".pak")||n.endsWith(".assets")||n.endsWith(".bundle")||n.endsWith(".txd")||n.endsWith(".dat")||n.endsWith(".resource")||n.endsWith(".pck");}
  static Diagnosis scan(File f)throws IOException{
   Diagnosis d=new Diagnosis();try{d.pageSize=Os.sysconf(OsConstants._SC_PAGESIZE);}catch(Exception ignored){}
+  if(HtmlGraphics.isHtml(f.getName())){d.motor="HTML5 (gömülü raster görseller işlem sırasında taranır)";return d;}
   try(ZipFile z=new ZipFile(f)){Enumeration<? extends ZipEntry> es=z.entries();while(es.hasMoreElements()){
    ZipEntry e=es.nextElement();if(e.isDirectory())continue;String n=Engine.lower(e.getName());
    if(n.contains("libunrealengine3.so"))d.motor="Unreal Engine 3";else if(n.contains("libue4.so"))d.motor="Unreal Engine 4";else if(n.contains("libunreal.so"))d.motor="Unreal Engine";else if(n.contains("libunity.so"))d.motor="Unity";else if(n.contains("libgodot"))d.motor="Godot";else if(n.contains("libgtasa.so"))d.motor="RenderWare";
