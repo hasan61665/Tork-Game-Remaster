@@ -42,7 +42,7 @@ final class HtmlGraphics {
   int c;
   while((c=in.read())!=-1){
    if((++offset&65535)==0)JobControl.check();
-   if(c!='d'&&c!='D'){out.write(c);context[contextPos++%128]=(byte)c;contextSize=Math.min(128,contextSize+1);continue;}
+   if(c!='d'&&c!='D'){out.write(c);context[contextPos++&127]=(byte)c;contextSize=Math.min(128,contextSize+1);continue;}
    byte[] head=new byte[40];head[0]=(byte)c;int n=1;
    // Match a short known prefix, stopping early for normal source code.
    String expected="data:image/";
@@ -56,7 +56,7 @@ final class HtmlGraphics {
     prefix=new String(head,0,n,StandardCharsets.US_ASCII).toLowerCase(Locale.ROOT);
    }
    String type=prefix.equals("data:image/png;base64,")?"png":prefix.equals("data:image/jpeg;base64,")?"jpeg":prefix.equals("data:image/webp;base64,")?"webp":null;
-   if(type==null){if(n>1)in.unread(head,1,n-1);out.write(c);context[contextPos++%128]=(byte)c;contextSize=Math.min(128,contextSize+1);continue;}
+   if(type==null){if(n>1)in.unread(head,1,n-1);out.write(c);context[contextPos++&127]=(byte)c;contextSize=Math.min(128,contextSize+1);continue;}
    seen++;JobControl.check();
    StringBuilder nearby=new StringBuilder();
    for(int k=0;k<contextSize;k++)nearby.append((char)(context[(contextPos-contextSize+k)&127]&255));
